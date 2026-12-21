@@ -1,0 +1,11 @@
+# Build artifacts
+/target/
+
+# Local captures and scratch screenshots (docs/screenshot.png is the tracked one)
+/shots/
+
+# Editor / OS noise
+*.pdb
+*.tmp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,30 @@
+[package]
+name = "gutoflow-modeler"
+version = "0.2.0"
+edition = "2021"
+description = "GutoFlow Modeler — editor de processos BPMN 2.0 leve e rápido"
+publish = false
+
+[[bin]]
+name = "gutoflow-modeler"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.31.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = { version = "0.15", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
+roxmltree = "0.20"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"

@@ -1,0 +1,302 @@
+# AGENTS.md — guia de passagem do GutoFlow Modeler
+
+Este arquivo é para qualquer agente de código (ou pessoa) que for assumir o
+**GutoFlow Modeler** daqui em diante. Leia até o fim antes de mexer no código.
+Ele explica o que é o programa, como rodar, onde está cada coisa, o que não pode
+quebrar e quais são as armadilhas conhecidas.
+
+---
+
+## 1. Em uma frase
+
+Editor de processos **BPMN 2.0** para desktop em **Rust + eframe/egui 0.31**, com
+interface em português, executável único, sem rede, com projeto nativo `.gflow`,
+exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e histórico de versões.
+
+- Versão atual: **0.2.0** (`Cargo.toml`).
+- Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
+  ficam declarados em `src/main.rs`).
+- Não existe dependência de tempo de execução além do Windows e do próprio `.exe`.
+
+## 2. Regras de ouro (não negociáveis)
+
+1. **Alterações só dentro de `app/`.** O restante da pasta de trabalho do Craft Anything
+   é evidência somente leitura (`craft.json`, `feed.json`, `inbox/`, `checks/`…).
+2. **Clean room:** nunca abra, liste, leia, execute nem descompile o Bizagi Modeler
+   original (`...\Programs\Bizagi\Bizagi Modeler\`) nem a pasta dele. A tela foi
+   reconstruída a partir do pedido da pessoa e de práticas usuais de BPMN.
+3. **Nunca inicie servidores de desenvolvimento, `cargo watch` ou processos que não
+   terminam.** Este app é um executável de janela; build, testes e `--screenshot` terminam sozinhos.
+4. **`--screenshot <arquivo.png>` tem de continuar funcionando.** É assim que a
+   verificação automática externa tira a foto do app:
+   - modo não assistido: janela sem foco (`ViewportBuilder::with_active(false)`), no
+     Windows com `WindowLevel::AlwaysOnBottom`, no macOS com
+     `with_activate_ignoring_other_apps(false)` (veja `src/main.rs`);
+   - desenha ~120 quadros (`ShotState.frames >= 120`), pede a captura, salva o PNG e sai;
+   - uma captura em branco ou um app que não fecha contam como falha.
+   - `--export-png <arquivo.png>` é outro modo assistido (exporta só o diagrama, fundo claro).
+5. **Textos vistos pela pessoa são em português do Brasil**, com voz direta e sem
+   jargão técnico (o menu "Ajuda → Atalhos e dicas" é o tom de referência).
+6. **Compatibilidade de arquivos:** tudo o que a versão 0.1 gravava (`.fluxo`, formato
+   `fluxo-modeler`, `%APPDATA%\FluxoModeler\`) tem de continuar abrindo. Não renomeie
+   nem apague os caminhos "legacy" em `io.rs`.
+7. **Portão de qualidade:** antes de considerar qualquer mudança pronta, rode
+   `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
+   "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+   `cargo test` e uma captura real.
+8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
+   leve (8 dependências diretas). Se adicionar, fixe a versão no `Cargo.toml`, rode os
+   testes e explique no commit por que ela vale o peso.
+
+## 3. Comandos (executar na pasta `app/`)
+
+```powershell
+cargo run                              # abre o app (build debug)
+cargo run -- --screenshot shots\now.png   # captura de tela e sai
+cargo test                             # 14 testes automáticos
+cargo test large_diagram               # só o teste de carga (600 elementos)
+cargo build                            # target\debug\gutoflow-modeler.exe
+cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
+cargo clippy --all-targets -- -D warnings
+cargo fmt
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
+```
+
+- No Windows, o build `release` usa `#![windows_subsystem = "windows"]` e não abre
+  console; para ver logs de pânico use `cargo run` (debug).
+- `shots/` é ignorada pelo git; a captura oficial versionada é `docs/screenshot.png`.
+  Ao mudar algo visível, atualize `docs/screenshot.png` com uma captura nova conferida a olho.
+
+## 4. Mapa do código (`src/`)
+
+| Arquivo | Responsabilidade | Pontos de entrada importantes |
+| --- | --- | --- |
+| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` |
+| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `handle_shortcuts` |
+| `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
+| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_csv`, `save_png`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
+| `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, Salvar), `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
+| `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
+| `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
+| `ui.rs` | Tema e widgets | constantes de cor (`PANEL`, `TEXT`, `ACCENT`…), `apply_style`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
+| `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
+
+Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos → autosave →
+valida (para o painel Verificar) → desenha `top_bar`, `toolbar`, `status_bar`, `left_panel`,
+`right_panel`, `central` (quadro) → `overlays` → `windows` → agenda repintura só se
+necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
+
+### Estado e ciclo de vida
+
+- `App.docs: Vec<Doc>` — uma aba por diagrama. `Doc` tem `diagram`, `path`, `dirty`,
+  `undo: Vec<Diagram>`, `redo: Vec<Diagram>`, `versions: Vec<Version>` (máx. 12) e `saved_at`.
+- `push_undo()` guarda um instantâneo antes de cada ação (limite de 100 passos) e marca
+  `dirty`. `commit_edit(before)` é para edições contínuas de texto/campos e junta
+  alterações feitas em menos de 700 ms num único passo de desfazer.
+- `App::from_config(...)` existe para os testes construírem o app sem janela. O último
+  parâmetro (`allow_recovery`) liga a oferta de recuperação do autosave.
+- O app abre sempre com o exemplo `Processo de Compras` (12 elementos, 11 conexões, 3 raias).
+
+## 5. Formatos e compatibilidade de dados
+
+### Projeto nativo (`.gflow`)
+
+JSON legível gravado por `save_project`:
+
+```json
+{
+  "format": "gutoflow-modeler",
+  "version": 1,
+  "saved_at": "21/12/2026 20:30",
+  "diagram": {
+    "name": "...", "author": "...", "notes": "...",
+    "nodes": [{ "id", "kind", "name", "desc", "x", "y", "w", "h", "lane", "fill" }],
+    "flows": [{ "id", "from", "to", "label" }],
+    "lanes": [{ "id", "name", "y", "h" }],
+    "next_id": 42
+  }
+}
+```
+
+| Constante (`io.rs`) | Valor | Observação |
+| --- | --- | --- |
+| `PROJECT_FORMAT` | `gutoflow-modeler` | gravado nos arquivos novos |
+| `LEGACY_PROJECT_FORMAT` | `fluxo-modeler` | aceito na leitura (versão 0.1) |
+| `PROJECT_EXT` | `gflow` | extensão padrão ao salvar |
+| `LEGACY_PROJECT_EXT` | `fluxo` | aceita em `open_any` e no filtro de abertura |
+| `PROJECT_VERSION` | `1` | estrutura do diagrama não mudou na 0.2.0 |
+
+- `open_any` decide pelo conteúdo/extensão: `bpmn`/`xml` → `import_bpmn`;
+  `gflow`/`fluxo`/`json` → `load_project`; outra extensão tenta projeto e depois BPMN.
+- `write_atomic` copia o arquivo existente para `nome.ext.bak`, grava em `nome.ext.tmp`
+  e renomeia por cima. Use-o em toda gravação de arquivo do usuário.
+- Projetos `.fluxo` abertos continuam associados ao caminho antigo; ao salvar, o conteúdo
+  passa a ser gravado no formato novo (`gutoflow-modeler`) no mesmo arquivo.
+- **Se mudar a estrutura do `Diagram`**, adicione `#[serde(default)]` nos campos novos,
+  aceite ler as versões anteriores e escreva um teste de ida e volta em `io.rs::tests`.
+
+### Exportações
+
+- **BPMN 2.0** (`export_bpmn` / `import_bpmn`): grava `collaboration` + `process` +
+  `laneSet` + nós + `sequenceFlow` + `BPMNDiagram` (shapes e edges); `targetNamespace`
+  `http://gutoflow.local/bpmn`. A importação lê processo, raias, nós, fluxos e o DI
+  quando existe; sem DI, distribui os elementos automaticamente e cria uma raia padrão.
+  Arquivos BPMN importados abrem como aba **não salva** (Ctrl+S pergunta o destino `.gflow`).
+- **SVG** (`export_svg`): desenho vetorial próprio, fundo claro, fontes Segoe UI/Arial.
+  Não usa o pintor do egui; se criar um tipo de elemento novo, atualize também o SVG.
+- **PNG** (`export` + `PngExport` + `save_png`): esconde a interface, ajusta a vista limpa
+  (`fit_clean`), espera o layout assentar (estágios 1–3 em `App::frame`) e pede uma captura
+  do viewport. O mesmo mecanismo serve ao `--export-png`.
+- **CSV** (`export_csv`): UTF-8 com BOM (`\u{feff}`), uma linha por elemento, abre no Excel.
+
+### Dados do usuário (`io.rs`)
+
+| Constante/função | Caminho |
+| --- | --- |
+| `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
+| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap` |
+| `autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — gravado a cada 20 s se houver alterações |
+| `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
+| `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
+| `legacy_config_path()` | `...\FluxoModeler\config.json` — migrado para a pasta nova no primeiro uso |
+
+`load_autosave()` procura primeiro o autosave novo, depois o antigo, e aceita os dois
+identificadores de formato. `clear_autosave()` apaga os dois quando todas as abas estão salvas.
+
+## 6. Interface e comportamento
+
+- **Cores e tema:** escuro por padrão (`ui.rs`); a exportação PNG usa o tema claro
+  (`light_export`). Toda a paleta está nas constantes do topo de `ui.rs`.
+- **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
+  "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
+  novo diagrama; Desfazer/Refazer; Exportar; Salvar como; Salvar.
+- **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, Modo turbo, zoom (− % +,
+  Ajustar). Ferramentas da paleta entram em modo "armado": clique no quadro coloca o elemento.
+- **Quadro (`canvas.rs`):**
+  - `View { pan, zoom }`; zoom entre 0.2 e 3.0; roda do mouse rola, Ctrl+roda dá zoom,
+    botão do meio (ou Espaço + arrastar) move a tela.
+  - Só o que está dentro da área visível é desenhado (culling por `canvas_rect`).
+  - `turbo` simplifica o desenho (sem sombras/gradientes e menos detalhe) para fluxos enormes;
+    em zoom baixo o desenho também é simplificado.
+  - Arrastar elementos, seleção em área, setas para mover (Shift = mais rápido), F2 ou
+    duplo clique para renomear no lugar, duplo clique no vazio abre a busca rápida de
+    elementos, bolinhas azuis criam conexões, minimapa no canto inferior direito.
+  - O rótulo da conexão (ex.: "Sim"/"Não") é desenhado no ponto médio da linha
+    (`io::flow_label_pos`) e editado pelo painel de propriedades.
+- **Painel direito:** Propriedades (processo, raias, elemento selecionado, conexão
+  selecionada), Verificar (lista de pendências com foco no elemento), Histórico (versões
+  guardadas + restaurar, contadores de desfazer/refazer).
+- **Atalhos:** Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z/Ctrl+Y, Ctrl+D, Delete, F2,
+  Ctrl+A, Ctrl+0, Ctrl+=/−, Esc, V, C. A tabela completa e a lista de salvamento ficam em
+  `overlays.rs` (`windows`).
+- **Fechamento:** aba ou janela com alterações não salvas pergunta antes (Salvar tudo e
+  sair / Sair sem salvar / Cancelar). O fechamento da janela é cancelado com
+  `ViewportCommand::CancelClose` até a pessoa decidir.
+- **Repintura sob demanda:** `App::frame` só chama `request_repaint_after` para avisos
+  temporários, autosave pendente, exportação PNG e captura. Não peça repintura contínua
+  sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
+
+## 7. Desempenho — o que já está feito e o que preservar
+
+- Culling no quadro; desenho simplificado em zoom baixo e no Modo turbo.
+- Roteamento de conexões e validação são O(nós + fluxos) por quadro e só rodam quando há
+  alteração relevante (`validate()` é chamado uma vez por quadro em `App::frame`).
+- `cargo build` já usa `opt-level = 1` no crate e `2` nas dependências; `release` usa
+  `opt-level = 3` e LTO fino.
+- Teste de carga (`large_diagram_stays_responsive_and_consistent`): 600 elementos e 599
+  conexões; roteamento e validação têm de ficar abaixo de 250 ms cada e um quadro
+  headless abaixo de 120 ms (na prática ficam bem abaixo disso).
+- Ao adicionar recursos, meça com `cargo test large_diagram -- --nocapture` e evite
+  clonar o `Diagram` inteiro fora dos pontos de desfazer/versão.
+
+## 8. Testes
+
+- `src/io.rs::tests` (4 testes): ida e volta do projeto `.gflow` (incluindo `.bak` e
+  fallback por conteúdo), compatibilidade com `.fluxo`/config/autosave antigos e rejeição
+  de formatos desconhecidos, BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos
+  inválidos, validação de regras.
+- `src/tests.rs` (10 testes): `Harness` dirige o `App::frame` real, sem janela, com
+  `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
+  layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
+  exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
+  fechar com alterações não salvas e o teste de carga.
+- Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
+  `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
+  mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.
+- Testes de arquivo usam `temp_dir("nome")` em `%TEMP%\gutoflow-modeler-tests-nome` e
+  recriam a pasta a cada execução.
+
+## 9. Estilo e qualidade
+
+- `cargo fmt` é obrigatório (sem discussão de estilo em revisão).
+- `cargo clippy --all-targets -- -D warnings` precisa ficar limpo. Se um `allow` for
+  realmente necessário, justifique com um comentário curto acima.
+- Comentários e nomes de código em inglês; textos de interface em pt-BR. Mantenha os
+  `//!` no topo de cada módulo atualizados quando a responsabilidade mudar.
+- Não use `unwrap()` em caminho de entrada do usuário; erros viram `String` em português
+  e aparecem como aviso (toast) ou diálogo.
+- Nunca apague dados da pessoa: gravações usam `write_atomic`; exclusões só atingem
+  arquivos temporários/autosave.
+
+## 10. Git e fluxo de trabalho
+
+- O repositório git fica em `app/` (branch `main`), com um commit inicial limpo.
+- Antes de começar: `git status` limpo e `scripts\check.ps1` passando.
+- Crie uma branch por mudança (`feat/...`, `fix/...`, `docs/...`) e commits pequenos em
+  Conventional Commits (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`, `refactor:`).
+- Rode `scripts\check.ps1` antes de cada commit. Atualize `CHANGELOG.md` (seção
+  "Não lançado") quando a mudança for visível para a pessoa e `docs/screenshot.png`
+  quando a tela mudar.
+- Nunca versione `target/` nem `shots/` (já estão no `.gitignore`).
+
+## 11. Mapa da renomeação (Fluxo Modeler 0.1 → GutoFlow Modeler 0.2)
+
+Se encontrar algum destes nomes antigos, é intencional (compatibilidade) ou é um resquício
+a corrigir:
+
+| Antes (0.1) | Agora (0.2) | Onde |
+| --- | --- | --- |
+| Título "Fluxo · Modelador BPMN" | `APP_NAME` = "GutoFlow Modeler" | `main.rs` |
+| Marca "Fluxo" / "MODELADOR BPMN" | "GutoFlow" / "MODELADOR BPMN" | `panels.rs` (`top_bar`) |
+| "Sobre o Fluxo", "Sair do Fluxo" | "Sobre o GutoFlow Modeler", "Sair do GutoFlow Modeler" | `panels.rs`, `overlays.rs` |
+| crate/bin `fluxo-modeler` 0.1.0 | `gutoflow-modeler` 0.2.0 | `Cargo.toml` |
+| formato `fluxo-modeler` | grava `gutoflow-modeler`, lê os dois | `io.rs` |
+| extensão `.fluxo` | grava `.gflow`, abre `.gflow`/`.fluxo`/`.bpmn` | `io.rs`, `app.rs` |
+| `%APPDATA%\FluxoModeler` | `%APPDATA%\GutoFlowModeler`, com migração/fallback | `io.rs` |
+| `targetNamespace` `fluxo.local` | `gutoflow.local` | `io.rs` (`export_bpmn`) |
+
+Palavras como "fluxo" e "o fluxo tem início e fim" em `model.rs`/`props.rs` são o
+substantivo comum (processo/fluxograma), não a marca — podem ficar.
+
+## 12. Limitações conhecidas e perguntas em aberto
+
+Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
+
+- **Comparação com o Bizagi Modeler original:** não foi possível ver o programa original
+  (clean room), então não há comparação lado a lado de visual, atalhos ou velocidade com
+  fluxos reais da pessoa.
+- **Tamanho real dos fluxos:** o teste de carga usa 600 elementos; não se sabe o porte dos
+  diagramas reais dela.
+- **Preferência de salvamento:** foram entregues `.gflow`, BPMN 2.0, SVG, PNG, CSV, cópia,
+  histórico e autosave. Ainda não há exportação em **PDF**, salvamento em **nuvem** nem
+  integração com SharePoint/Teams/Drive.
+- **Abrir arquivo por duplo clique / "Abrir com":** não há instalador nem associação de
+  extensão no Windows; o app abre pela linha de comando ou pelo diálogo Abrir (e aceita
+  arquivos arrastados para a janela).
+- **Ícone do executável:** o ícone é desenhado em tempo de execução para a janela
+  (`app_icon`), mas o `.exe` não tem ícone embutido de recurso do Windows.
+- **Sem servidor de desenvolvimento:** para depurar visualmente, use `--screenshot` e leia
+  o PNG gerado.
+
+O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+## 13. Definição de pronto para uma mudança
+
+- [ ] `scripts\check.ps1` termina com "Tudo certo".
+- [ ] Comportamento novo tem teste (unitário em `io.rs`/`model.rs` ou de interface em `tests.rs`).
+- [ ] Nenhum texto em outra língua apareceu na interface; nenhuma menção à marca antiga fora
+      da tabela de compatibilidade.
+- [ ] Se a tela mudou, `docs/screenshot.png` foi refeita e conferida a olho.
+- [ ] `CHANGELOG.md` atualizado e commit no padrão.
+- [ ] Nenhum arquivo fora de `app/` foi tocado.

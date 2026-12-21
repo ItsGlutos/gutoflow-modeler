@@ -1,0 +1,132 @@
+# GutoFlow Modeler
+
+Editor de processos **BPMN 2.0** para desktop, leve e rápido, feito em Rust com egui/eframe.
+A tela é em português, o programa é um único executável e tudo funciona sem internet.
+
+![Tela do GutoFlow Modeler](docs/screenshot.png)
+
+> **Para agentes de código:** leia primeiro o [AGENTS.md](AGENTS.md). Ele tem os comandos,
+> o mapa dos módulos, as regras que não podem ser quebradas e as armadilhas conhecidas.
+
+## O que ele faz
+
+- **12 tipos de elementos BPMN:** eventos de início, fim e intermediário; tarefas (simples,
+  de usuário, de serviço, de script), subprocesso, decisões exclusiva, paralela e inclusiva,
+  e nota de texto.
+- **Raias** com nome, altura ajustável e redistribuição automática dos elementos.
+- **Vários diagramas abertos em abas**, cada um com seu próprio desfazer/refazer.
+- **Edição direta no quadro:** arrastar, mover, selecionar em área, duplicar, renomear no
+  lugar (F2 ou duplo clique), setas do teclado, encaixe na grade e exclusão.
+- **Conexões** arrastando as bolinhas azuis ou pela ferramenta Conectar, com rótulo no
+  fluxo (ex.: "Sim" / "Não"); confira e edite o rótulo no painel de propriedades.
+- **Painel de propriedades** do processo, das raias, dos elementos e das conexões.
+- **Verificação automática** de boas práticas: evento de início e fim, elementos soltos,
+  decisões com duas saídas, conexões repetidas.
+- **Histórico de versões** por documento, com restauração.
+- **Minimapa**, barra de zoom, ajuste à tela e **Modo turbo** (desenho simplificado para
+  diagramas muito grandes).
+- **Abrir recentes** e **arrastar e soltar** arquivos na janela.
+
+## Opções para salvar e exportar
+
+| Ação | O que grava | Onde fica |
+| --- | --- | --- |
+| **Salvar** (Ctrl+S) | Projeto nativo `.gflow` (JSON legível) | No arquivo aberto; na primeira vez pergunta onde salvar |
+| **Salvar como** (Ctrl+Shift+S) | Projeto novo em outro nome ou pasta | Onde a pessoa escolher |
+| **Salvar uma cópia** | Um projeto extra sem trocar o arquivo atual | Onde a pessoa escolher |
+| **Guardar versão** | Cópia interna no histórico da aba (até 12 versões) | Dentro do programa, em "Histórico" |
+| **Autosave** | Cópia de recuperação a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.gflow` |
+| **Exportar → BPMN 2.0** | `.bpmn` com diagrama (DI), abre em outras ferramentas BPMN | Onde a pessoa escolher |
+| **Exportar → SVG** | Imagem vetorial `.svg` | Onde a pessoa escolher |
+| **Exportar → PNG** | Imagem `.png` limpa, só o diagrama | Onde a pessoa escolher |
+| **Exportar → CSV** | Planilha `.csv` (UTF-8 com BOM) dos elementos | Onde a pessoa escolher |
+| **Abrir** (Ctrl+O) | `.gflow`, `.fluxo` (versão anterior) e `.bpmn` | — |
+
+**Segurança na gravação:** antes de sobrescrever, o arquivo anterior vira
+`nome.gflow.bak`; a escrita é feita num arquivo temporário e só depois renomeada.
+Se o programa fechar sem salvar, a próxima abertura oferece recuperar o autosave.
+
+**Compatibilidade:** projetos `.fluxo` e autosaves gravados pela versão 0.1
+(Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo. Preferências antigas são
+migradas na primeira execução.
+
+## Como usar
+
+1. Abra o programa: ele já vem com o diagrama de exemplo **Processo de Compras**.
+2. Arraste um elemento da paleta esquerda para o quadro (ou clique nele e depois clique no
+   quadro). Duplo clique num espaço vazio abre a busca rápida de elementos.
+3. Ligue um elemento ao outro arrastando a bolinha azul, ou use **Conectar** na barra.
+4. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
+   **Verificar**.
+5. Salve com **Ctrl+S** (ou use **Exportar** para gerar BPMN, SVG, PNG ou CSV).
+
+A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
+
+## Como compilar e rodar
+
+Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
+
+```powershell
+cd app
+
+cargo run                      # abre o programa
+cargo test                     # roda os 14 testes automáticos
+cargo build                    # gera target\debug\gutoflow-modeler.exe
+cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # verificação completa
+```
+
+Opções de linha de comando:
+
+| Opção | Para que serve |
+| --- | --- |
+| `--screenshot <arquivo.png>` | Abre a janela sem roubar o foco, desenha ~120 quadros, salva a captura e sai. |
+| `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai (usado em testes). |
+
+```powershell
+.\target\debug\gutoflow-modeler.exe --screenshot shots\now.png
+```
+
+## Onde ficam os arquivos
+
+| O que | Caminho |
+| --- | --- |
+| Projetos | Onde a pessoa salvar (extensão `.gflow`) |
+| Cópia de segurança | `nome.gflow.bak`, ao lado do projeto |
+| Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` |
+| Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.gflow` |
+| Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
+
+## Estrutura do projeto
+
+```
+app/
+├─ Cargo.toml, Cargo.lock      dependências fixadas
+├─ README.md                   este arquivo
+├─ AGENTS.md                   guia de passagem para o próximo agente de código
+├─ CHANGELOG.md                o que mudou em cada versão
+├─ docs/                       captura de tela oficial e roteiro de melhorias
+├─ scripts/check.ps1           verificação completa em um comando
+└─ src/
+   ├─ main.rs                  janela, ícone, argumentos de linha de comando
+   ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
+   ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
+   ├─ io.rs                    projetos .gflow/.fluxo, BPMN 2.0, SVG, PNG, CSV, config, autosave
+   ├─ canvas.rs                quadro: zoom, desenho, seleção, arrastar, conectar, minimapa
+   ├─ panels.rs                barra superior, abas, menus, barra de ferramentas, paleta, status
+   ├─ props.rs                 painel direito: propriedades, verificação, histórico
+   ├─ overlays.rs              diálogos, busca rápida, renomear, avisos, menus de contexto
+   ├─ ui.rs                    cores, estilos e desenho de widgets
+   └─ tests.rs                 testes de interface sem janela (quadro sintético)
+```
+
+Detalhes de arquitetura, convenções e armadilhas estão no [AGENTS.md](AGENTS.md).
+
+## Versão
+
+**0.2.0** — renomeado para GutoFlow Modeler, projetos nativos `.gflow` mantendo leitura dos
+`.fluxo` antigos, ambiente de desenvolvimento preparado para continuidade por agentes de
+código. Veja o [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,1234 @@
+//! Application state, document management, saving and global shortcuts.
+
+use crate::canvas::{self, DragState, QuickAddState, RenameState, Tool, View, SNAP};
+use crate::io;
+use crate::model::*;
+use crate::ui::*;
+use eframe::egui::{self, vec2, Color32, Context, Frame, Key, Pos2, Ui};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[derive(Clone)]
+pub struct Version {
+    pub when: String,
+    pub label: String,
+    pub diagram: Diagram,
+}
+
+pub struct Doc {
+    pub diagram: Diagram,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    pub undo: Vec<Diagram>,
+    pub redo: Vec<Diagram>,
+    pub versions: Vec<Version>,
+    pub saved_at: Option<String>,
+}
+
+impl Doc {
+    pub fn new(diagram: Diagram, path: Option<PathBuf>) -> Self {
+        Self {
+            diagram,
+            path,
+            dirty: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            versions: Vec::new(),
+            saved_at: None,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        let n = self.diagram.name.trim();
+        if n.is_empty() {
+            "Sem título".to_string()
+        } else {
+            truncate(n, 26)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RightTab {
+    Props,
+    Check,
+    History,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Ok,
+    Info,
+    Error,
+}
+
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub born: Instant,
+}
+
+#[derive(Clone)]
+pub struct Recovery {
+    pub path: PathBuf,
+    pub diagram: Diagram,
+    pub when: String,
+}
+
+pub struct ShotState {
+    pub path: PathBuf,
+    pub frames: u32,
+    pub requested: bool,
+}
+
+pub struct PngExport {
+    pub path: PathBuf,
+    pub stage: u8,
+    pub frames: u32,
+    pub restore_sel: BTreeSet<Id>,
+    pub restore_flow: Option<Id>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExportKind {
+    Bpmn,
+    Svg,
+    Png,
+    Csv,
+}
+
+pub struct App {
+    pub docs: Vec<Doc>,
+    pub active: usize,
+    pub view: View,
+    pub tool: Tool,
+    pub drag: Option<DragState>,
+    pub selection: BTreeSet<Id>,
+    pub selected_flow: Option<Id>,
+    pub hover_node: Option<Id>,
+    pub connect_from: Option<Id>,
+    pub snap: bool,
+    pub grid: bool,
+    pub turbo: bool,
+    pub rename: Option<RenameState>,
+    pub quick_add: Option<QuickAddState>,
+    pub palette_drag: Option<NodeKind>,
+    pub right_tab: RightTab,
+    pub left_filter: String,
+    pub issues: Vec<Issue>,
+    pub toasts: Vec<Toast>,
+    pub show_help: bool,
+    pub show_about: bool,
+    pub autosave: bool,
+    pub last_autosave: Instant,
+    pub autosaved_label: Option<String>,
+    pub recent: Vec<PathBuf>,
+    pub recovery: Option<Recovery>,
+    pub canvas_rect: egui::Rect,
+    pub frame_ms: f32,
+    pub shot: Option<ShotState>,
+    pub png_export: Option<PngExport>,
+    pub light_export: bool,
+    pub chrome_hidden: bool,
+    pub close_prompt: Option<usize>,
+    pub needs_fit: bool,
+    pub last_undo_time: Option<Instant>,
+    pub png_export_quit: bool,
+    pub exit_prompt: bool,
+    pub allow_close: bool,
+    /// Time and position of the last click on the canvas, used to require that a
+    /// double click really happens twice on the same spot.
+    pub last_canvas_click: Option<(f64, Pos2)>,
+}
+
+impl App {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        shot_path: Option<PathBuf>,
+        export_png: Option<PathBuf>,
+    ) -> Self {
+        apply_style(&cc.egui_ctx);
+        let cfg = io::load_config();
+        Self::from_config(&cc.egui_ctx, cfg, shot_path, export_png, true)
+    }
+
+    pub(crate) fn from_config(
+        _ctx: &Context,
+        cfg: io::Config,
+        shot_path: Option<PathBuf>,
+        export_png: Option<PathBuf>,
+        allow_recovery: bool,
+    ) -> Self {
+        let is_shot = shot_path.is_some() || export_png.is_some();
+        let mut app = Self {
+            docs: Vec::new(),
+            active: 0,
+            view: View::default(),
+            tool: Tool::Select,
+            drag: None,
+            selection: BTreeSet::new(),
+            selected_flow: None,
+            hover_node: None,
+            connect_from: None,
+            snap: cfg.snap,
+            grid: cfg.grid,
+            turbo: false,
+            rename: None,
+            quick_add: None,
+            palette_drag: None,
+            right_tab: RightTab::Props,
+            left_filter: String::new(),
+            issues: Vec::new(),
+            toasts: Vec::new(),
+            show_help: false,
+            show_about: false,
+            autosave: cfg.autosave && !is_shot,
+            last_autosave: Instant::now(),
+            autosaved_label: None,
+            recent: cfg
+                .recent
+                .iter()
+                .map(PathBuf::from)
+                .filter(|p| p.exists())
+                .collect(),
+            recovery: None,
+            canvas_rect: egui::Rect::NOTHING,
+            frame_ms: 16.0,
+            shot: shot_path.map(|path| ShotState {
+                path,
+                frames: 0,
+                requested: false,
+            }),
+            png_export: None,
+            light_export: false,
+            chrome_hidden: false,
+            close_prompt: None,
+            needs_fit: true,
+            last_undo_time: None,
+            png_export_quit: false,
+            exit_prompt: false,
+            allow_close: false,
+            last_canvas_click: None,
+        };
+        app.docs.push(Doc::new(sample(), None));
+
+        if let Some(path) = export_png {
+            app.png_export = Some(PngExport {
+                path,
+                stage: 1,
+                frames: 0,
+                restore_sel: BTreeSet::new(),
+                restore_flow: None,
+            });
+            app.png_export_quit = true;
+            app.chrome_hidden = true;
+            app.light_export = true;
+            app.needs_fit = false;
+            app.autosave = false;
+        }
+
+        if !is_shot && allow_recovery {
+            // Checks the current data folder first, then the previous version's one.
+            if let Some((path, project)) = io::load_autosave() {
+                app.recovery = Some(Recovery {
+                    path,
+                    diagram: project.diagram,
+                    when: project.saved_at,
+                });
+            }
+        }
+        app
+    }
+
+    pub fn persist_config(&self) {
+        let cfg = io::Config {
+            recent: self
+                .recent
+                .iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect(),
+            autosave: self.autosave,
+            grid: self.grid,
+            snap: self.snap,
+        };
+        io::save_config(&cfg);
+    }
+
+    pub fn toast(&mut self, text: &str, kind: ToastKind) {
+        self.toasts.push(Toast {
+            text: text.to_string(),
+            kind,
+            born: Instant::now(),
+        });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    // ---------- Editing ----------
+
+    pub fn push_undo(&mut self) {
+        let idx = self.active;
+        let d = &mut self.docs[idx];
+        let snap = d.diagram.clone();
+        d.undo.push(snap);
+        if d.undo.len() > 100 {
+            d.undo.remove(0);
+        }
+        d.redo.clear();
+        d.dirty = true;
+        self.last_undo_time = Some(Instant::now());
+    }
+
+    /// Records an undo step for a property edit, merging rapid consecutive edits.
+    pub fn commit_edit(&mut self, before: Diagram) {
+        let now = Instant::now();
+        let merge = self
+            .last_undo_time
+            .map(|t| now.duration_since(t) < Duration::from_millis(700))
+            .unwrap_or(false);
+        let idx = self.active;
+        let d = &mut self.docs[idx];
+        if !merge {
+            d.undo.push(before);
+            if d.undo.len() > 100 {
+                d.undo.remove(0);
+            }
+        }
+        d.redo.clear();
+        d.dirty = true;
+        self.last_undo_time = Some(now);
+    }
+
+    pub fn undo(&mut self) {
+        let idx = self.active;
+        let d = &mut self.docs[idx];
+        if let Some(prev) = d.undo.pop() {
+            let cur = std::mem::replace(&mut d.diagram, prev);
+            d.redo.push(cur);
+            d.dirty = true;
+            self.selection.clear();
+            self.selected_flow = None;
+            self.last_undo_time = None;
+        } else {
+            self.toast("Nada para desfazer.", ToastKind::Info);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        let idx = self.active;
+        let d = &mut self.docs[idx];
+        if let Some(next) = d.redo.pop() {
+            let cur = std::mem::replace(&mut d.diagram, next);
+            d.undo.push(cur);
+            d.dirty = true;
+            self.selection.clear();
+            self.selected_flow = None;
+            self.last_undo_time = None;
+        } else {
+            self.toast("Nada para refazer.", ToastKind::Info);
+        }
+    }
+
+    pub fn place_node(&mut self, kind: NodeKind, world: Pos2) {
+        self.push_undo();
+        let idx = self.active;
+        let name = self.docs[idx].diagram.default_name(kind);
+        let size = kind.default_size();
+        let mut x = world.x - size.x * 0.5;
+        let mut y = world.y - size.y * 0.5;
+        if self.snap {
+            x = (x / SNAP).round() * SNAP;
+            y = (y / SNAP).round() * SNAP;
+        }
+        let id = self.docs[idx].diagram.add_node(kind, &name, x, y);
+        self.selection.clear();
+        self.selection.insert(id);
+        self.selected_flow = None;
+        self.tool = Tool::Select;
+        self.palette_drag = None;
+    }
+
+    pub fn add_flow(&mut self, from: Id, to: Id, label: &str) {
+        let idx = self.active;
+        if self.docs[idx]
+            .diagram
+            .flows
+            .iter()
+            .any(|f| f.from == from && f.to == to)
+        {
+            self.toast("Esses dois elementos já estão conectados.", ToastKind::Info);
+            return;
+        }
+        if self.docs[idx].diagram.node(from).is_none() || self.docs[idx].diagram.node(to).is_none()
+        {
+            return;
+        }
+        self.push_undo();
+        if let Some(fid) = self.docs[idx].diagram.add_flow(from, to, label) {
+            self.selected_flow = Some(fid);
+            self.selection.clear();
+        }
+    }
+
+    pub fn start_rename(&mut self, id: Id) {
+        let idx = self.active;
+        if let Some(n) = self.docs[idx].diagram.node(id) {
+            self.rename = Some(RenameState {
+                id,
+                text: n.name.clone(),
+                just_opened: true,
+            });
+            self.selection.clear();
+            self.selection.insert(id);
+            self.selected_flow = None;
+        }
+    }
+
+    pub fn delete_selection(&mut self) {
+        let has_flow = self.selected_flow.is_some();
+        if self.selection.is_empty() && !has_flow {
+            return;
+        }
+        self.push_undo();
+        let idx = self.active;
+        let ids: Vec<Id> = self.selection.iter().copied().collect();
+        for id in ids {
+            self.docs[idx].diagram.remove_node(id);
+        }
+        if let Some(fid) = self.selected_flow.take() {
+            self.docs[idx].diagram.remove_flow(fid);
+        }
+        self.selection.clear();
+    }
+
+    pub fn duplicate_selection(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        self.push_undo();
+        let idx = self.active;
+        let ids: Vec<Id> = self.selection.iter().copied().collect();
+        let mut map: Vec<(Id, Id)> = Vec::new();
+        for id in &ids {
+            if let Some(orig) = self.docs[idx].diagram.node(*id).cloned() {
+                let nid = self.docs[idx].diagram.alloc_id();
+                let mut n = orig;
+                n.id = nid;
+                n.x += 24.0;
+                n.y += 24.0;
+                self.docs[idx].diagram.nodes.push(n);
+                map.push((*id, nid));
+            }
+        }
+        let flows: Vec<Flow> = self.docs[idx].diagram.flows.clone();
+        for f in flows {
+            let a = map.iter().find(|(o, _)| *o == f.from).map(|(_, n)| *n);
+            let b = map.iter().find(|(o, _)| *o == f.to).map(|(_, n)| *n);
+            if let (Some(a), Some(b)) = (a, b) {
+                let fid = self.docs[idx].diagram.alloc_id();
+                self.docs[idx].diagram.flows.push(Flow {
+                    id: fid,
+                    from: a,
+                    to: b,
+                    label: f.label.clone(),
+                });
+            }
+        }
+        self.selection = map.iter().map(|(_, n)| *n).collect();
+        self.selected_flow = None;
+        self.toast("Elementos duplicados.", ToastKind::Info);
+    }
+
+    pub fn add_lane(&mut self) {
+        self.push_undo();
+        let idx = self.active;
+        let id = self.docs[idx].diagram.add_lane();
+        self.docs[idx].diagram.relayout_lanes();
+        let _ = id;
+    }
+
+    pub fn remove_lane(&mut self, id: Id) {
+        self.push_undo();
+        let idx = self.active;
+        self.docs[idx].diagram.lanes.retain(|l| l.id != id);
+        self.docs[idx].diagram.relayout_lanes();
+    }
+
+    // ---------- View ----------
+
+    pub fn fit_view(&mut self) {
+        if self.canvas_rect.width() > 60.0 {
+            let b = self.docs[self.active].diagram.bounds();
+            self.view.fit(self.canvas_rect, b);
+            self.needs_fit = false;
+        } else {
+            self.needs_fit = true;
+        }
+    }
+
+    pub fn fit_clean(&mut self) {
+        if self.canvas_rect.width() > 60.0 {
+            let b = self.docs[self.active].diagram.bounds();
+            self.view.fit_clean(self.canvas_rect, b);
+            self.needs_fit = false;
+        }
+    }
+
+    pub fn zoom_by(&mut self, factor: f32) {
+        if self.canvas_rect.width() > 10.0 {
+            self.view
+                .zoom_around(self.canvas_rect, self.canvas_rect.center(), factor);
+        }
+    }
+
+    pub fn zoom_100(&mut self) {
+        if self.canvas_rect.width() > 10.0 {
+            let c = self.canvas_rect.center();
+            let before = self.view.to_world(self.canvas_rect, c);
+            self.view.zoom = 1.0;
+            let after = self.view.to_world(self.canvas_rect, c);
+            self.view.pan += (before - after) * self.view.zoom;
+        }
+    }
+
+    pub fn center_on(&mut self, world: Pos2) {
+        if self.canvas_rect.width() > 10.0 {
+            self.view.pan = self.canvas_rect.size() * 0.5 - world.to_vec2() * self.view.zoom;
+        }
+    }
+
+    // ---------- Documents ----------
+
+    pub fn new_doc(&mut self) {
+        let mut d = Diagram::new("Novo processo");
+        d.add_lane();
+        self.docs.push(Doc::new(d, None));
+        self.active = self.docs.len() - 1;
+        self.selection.clear();
+        self.selected_flow = None;
+        self.tool = Tool::Select;
+        self.connect_from = None;
+        self.needs_fit = true;
+        self.right_tab = RightTab::Props;
+    }
+
+    pub fn add_recent(&mut self, path: &Path) {
+        let s = path.to_string_lossy().to_string();
+        self.recent.retain(|p| p.to_string_lossy() != s);
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(8);
+        self.persist_config();
+    }
+
+    pub fn open_dialog(&mut self) {
+        let dir = self
+            .docs
+            .get(self.active)
+            .and_then(|d| d.path.as_ref())
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let mut dlg = rfd::FileDialog::new()
+            .add_filter(
+                "Diagramas (*.gflow, *.fluxo, *.bpmn)",
+                &[io::PROJECT_EXT, io::LEGACY_PROJECT_EXT, "bpmn", "xml"],
+            )
+            .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+            .add_filter("Projeto antigo Fluxo (*.fluxo)", &[io::LEGACY_PROJECT_EXT])
+            .add_filter("BPMN 2.0 (*.bpmn)", &["bpmn"]);
+        if let Some(d) = dir {
+            dlg = dlg.set_directory(d);
+        }
+        if let Some(p) = dlg.pick_file() {
+            self.open_path(p);
+        }
+    }
+
+    pub fn open_path(&mut self, path: PathBuf) {
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path.as_path()))
+        {
+            self.active = i;
+            self.selection.clear();
+            self.selected_flow = None;
+            self.needs_fit = true;
+            return;
+        }
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let is_bpmn = ext == "bpmn" || ext == "xml";
+        match io::open_any(&path) {
+            Ok(diagram) => {
+                let title = diagram.name.clone();
+                // Imported BPMN files stay unsaved so Ctrl+S asks for a .gflow destination.
+                let stored = if is_bpmn { None } else { Some(path.clone()) };
+                self.docs.push(Doc::new(diagram, stored));
+                self.active = self.docs.len() - 1;
+                self.selection.clear();
+                self.selected_flow = None;
+                self.tool = Tool::Select;
+                self.connect_from = None;
+                self.needs_fit = true;
+                self.right_tab = RightTab::Props;
+                self.add_recent(&path);
+                if is_bpmn {
+                    self.toast(
+                        &format!(
+                            "«{title}» importado do BPMN. Use Salvar para guardar como projeto."
+                        ),
+                        ToastKind::Ok,
+                    );
+                } else {
+                    self.toast(&format!("«{title}» aberto."), ToastKind::Ok);
+                }
+            }
+            Err(e) => self.toast(&e, ToastKind::Error),
+        }
+    }
+
+    pub fn request_close(&mut self, idx: usize) {
+        if idx >= self.docs.len() {
+            return;
+        }
+        if self.docs[idx].dirty {
+            self.close_prompt = Some(idx);
+        } else {
+            self.close_now(idx);
+        }
+    }
+
+    pub fn close_now(&mut self, idx: usize) {
+        if idx >= self.docs.len() {
+            return;
+        }
+        self.docs.remove(idx);
+        if self.docs.is_empty() {
+            self.new_doc();
+        } else if self.active >= self.docs.len() {
+            self.active = self.docs.len() - 1;
+        } else if self.active > idx {
+            self.active -= 1;
+        }
+        self.selection.clear();
+        self.selected_flow = None;
+        self.needs_fit = true;
+    }
+
+    pub fn push_version(&mut self, idx: usize, label: &str) {
+        if idx >= self.docs.len() {
+            return;
+        }
+        let snap = self.docs[idx].diagram.clone();
+        let d = &mut self.docs[idx];
+        d.versions.insert(
+            0,
+            Version {
+                when: io::now_label(),
+                label: label.to_string(),
+                diagram: snap,
+            },
+        );
+        d.versions.truncate(12);
+    }
+
+    // ---------- Saving ----------
+
+    fn with_ext(mut p: PathBuf, ext: &str) -> PathBuf {
+        let has = p
+            .extension()
+            .map(|e| e.to_string_lossy().eq_ignore_ascii_case(ext))
+            .unwrap_or(false);
+        if !has {
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Processo".to_string());
+            p.set_file_name(format!("{name}.{ext}"));
+        }
+        p
+    }
+
+    pub fn save_active(&mut self, save_as: bool) {
+        let idx = self.active;
+        let current = self.docs[idx].path.clone();
+        let path = match (save_as, current) {
+            (false, Some(existing)) => existing,
+            (_, current) => {
+                let name = self.docs[idx].diagram.name.trim().to_string();
+                let safe: String = name
+                    .chars()
+                    .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+                    .collect();
+                let default = format!(
+                    "{}.{}",
+                    if safe.is_empty() {
+                        "Processo"
+                    } else {
+                        safe.as_str()
+                    },
+                    io::PROJECT_EXT
+                );
+                let mut dlg = rfd::FileDialog::new()
+                    .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+                    .set_file_name(&default);
+                if let Some(dir) = current.as_ref().and_then(|p| p.parent()) {
+                    dlg = dlg.set_directory(dir);
+                }
+                match dlg.save_file() {
+                    Some(p) => Self::with_ext(p, io::PROJECT_EXT),
+                    None => return,
+                }
+            }
+        };
+        let adopt = save_as || self.docs[idx].path.is_none();
+        self.write_project(idx, &path, adopt);
+    }
+
+    pub fn save_copy(&mut self) {
+        let idx = self.active;
+        let name = self.docs[idx].diagram.name.trim().to_string();
+        let default = format!(
+            "{} - cópia.{}",
+            if name.is_empty() {
+                "Processo"
+            } else {
+                name.as_str()
+            },
+            io::PROJECT_EXT
+        );
+        let mut dlg = rfd::FileDialog::new()
+            .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+            .set_file_name(&default);
+        if let Some(dir) = self.docs[idx].path.as_ref().and_then(|p| p.parent()) {
+            dlg = dlg.set_directory(dir);
+        }
+        if let Some(p) = dlg.save_file() {
+            let p = Self::with_ext(p, io::PROJECT_EXT);
+            match io::save_project(&p, &self.docs[idx].diagram) {
+                Ok(()) => {
+                    self.add_recent(&p);
+                    self.toast("Cópia salva em outro arquivo.", ToastKind::Ok);
+                }
+                Err(e) => self.toast(&e, ToastKind::Error),
+            }
+        }
+    }
+
+    pub fn write_project(&mut self, idx: usize, path: &Path, adopt: bool) {
+        match io::save_project(path, &self.docs[idx].diagram) {
+            Ok(()) => {
+                if adopt {
+                    self.docs[idx].path = Some(path.to_path_buf());
+                }
+                self.docs[idx].dirty = false;
+                self.docs[idx].saved_at = Some(io::now_short());
+                self.push_version(idx, "Salvo");
+                self.add_recent(path);
+                // Keep the crash-recovery file while any other tab still has unsaved work.
+                if self.docs.iter().all(|d| !d.dirty) {
+                    io::clear_autosave();
+                    self.autosaved_label = None;
+                }
+                let file = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                self.toast(&format!("Salvo em {file}"), ToastKind::Ok);
+            }
+            Err(e) => self.toast(&e, ToastKind::Error),
+        }
+    }
+
+    pub fn export(&mut self, kind: ExportKind, ctx: &Context) {
+        let idx = self.active;
+        let name = self.docs[idx].diagram.name.trim().to_string();
+        let base = if name.is_empty() {
+            "Processo".to_string()
+        } else {
+            name
+        };
+        let dir = self.docs[idx]
+            .path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let (filter, exts, default) = match kind {
+            ExportKind::Bpmn => ("BPMN 2.0 (*.bpmn)", &["bpmn"][..], format!("{base}.bpmn")),
+            ExportKind::Svg => (
+                "Imagem vetorial SVG (*.svg)",
+                &["svg"][..],
+                format!("{base}.svg"),
+            ),
+            ExportKind::Png => ("Imagem PNG (*.png)", &["png"][..], format!("{base}.png")),
+            ExportKind::Csv => ("Planilha CSV (*.csv)", &["csv"][..], format!("{base}.csv")),
+        };
+        let mut dlg = rfd::FileDialog::new()
+            .add_filter(filter, exts)
+            .set_file_name(&default);
+        if let Some(d) = dir {
+            dlg = dlg.set_directory(d);
+        }
+        let Some(p) = dlg.save_file() else { return };
+        let p = Self::with_ext(p, exts[0]);
+        match kind {
+            ExportKind::Png => {
+                self.png_export = Some(PngExport {
+                    path: p,
+                    stage: 1,
+                    frames: 0,
+                    restore_sel: self.selection.clone(),
+                    restore_flow: self.selected_flow,
+                });
+                self.selection.clear();
+                self.selected_flow = None;
+                self.hover_node = None;
+                self.quick_add = None;
+                self.rename = None;
+                self.chrome_hidden = true;
+                self.light_export = true;
+                self.tool = Tool::Select;
+                self.drag = None;
+                self.connect_from = None;
+                self.fit_clean();
+                ctx.request_repaint();
+            }
+            _ => {
+                let res = {
+                    let d = &self.docs[idx].diagram;
+                    match kind {
+                        ExportKind::Bpmn => io::export_bpmn(&p, d),
+                        ExportKind::Svg => io::export_svg(&p, d),
+                        ExportKind::Csv => io::export_csv(&p, d),
+                        ExportKind::Png => unreachable!(),
+                    }
+                };
+                match res {
+                    Ok(()) => {
+                        let file = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        self.toast(&format!("Exportado: {file}"), ToastKind::Ok);
+                    }
+                    Err(e) => self.toast(&e, ToastKind::Error),
+                }
+            }
+        }
+    }
+
+    // ---------- Autosave ----------
+
+    fn autosave_tick(&mut self) {
+        if !self.autosave || self.shot.is_some() {
+            return;
+        }
+        if self.last_autosave.elapsed() < Duration::from_secs(20) {
+            return;
+        }
+        self.last_autosave = Instant::now();
+        let idx = self.active;
+        if !self.docs[idx].dirty {
+            return;
+        }
+        let project = io::Project {
+            format: io::PROJECT_FORMAT.to_string(),
+            version: io::PROJECT_VERSION,
+            saved_at: io::now_label(),
+            diagram: self.docs[idx].diagram.clone(),
+        };
+        if let Ok(text) = serde_json::to_string(&project) {
+            let dir = io::appdata_dir();
+            if std::fs::create_dir_all(&dir).is_ok() {
+                let path = io::autosave_path();
+                let tmp = path.with_extension("tmp");
+                if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
+                    self.autosaved_label = Some(io::now_short());
+                }
+            }
+        }
+    }
+
+    // ---------- Screenshots ----------
+
+    fn handle_screenshot(&mut self, ctx: &Context) {
+        let mut captured: Option<egui::ColorImage> = None;
+        ctx.input(|i| {
+            for ev in &i.raw.events {
+                if let egui::Event::Screenshot { image, .. } = ev {
+                    captured = Some((**image).clone());
+                }
+            }
+        });
+        let Some(img) = captured else { return };
+
+        if let Some(shot) = &mut self.shot {
+            if shot.requested {
+                if let Some(parent) = shot.path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                }
+                let _ = io::save_png(&shot.path, &img);
+                std::process::exit(0);
+            }
+        }
+        if let Some(exp) = self.png_export.take() {
+            if exp.stage >= 3 {
+                let saved = io::save_png(&exp.path, &img);
+                if self.png_export_quit {
+                    std::process::exit(if saved.is_ok() { 0 } else { 3 });
+                }
+                match saved {
+                    Ok(()) => {
+                        let file = exp
+                            .path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        self.toast(&format!("Imagem exportada: {file}"), ToastKind::Ok);
+                    }
+                    Err(e) => self.toast(&e, ToastKind::Error),
+                }
+                self.selection = exp.restore_sel;
+                self.selected_flow = exp.restore_flow;
+                self.chrome_hidden = false;
+                self.light_export = false;
+                self.needs_fit = true;
+            } else {
+                self.png_export = Some(exp);
+            }
+        }
+    }
+
+    fn handle_dropped_files(&mut self, ctx: &Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        for p in dropped {
+            self.open_path(p);
+        }
+    }
+
+    // ---------- Shortcuts ----------
+
+    fn handle_shortcuts(&mut self, ctx: &Context) {
+        // Only a focused text field should swallow single-key shortcuts; egui also gives
+        // plain focus to buttons and the canvas, which must not disable Delete, Ctrl+Z, etc.
+        let typing = ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        let mut act_new = false;
+        let mut act_open = false;
+        let mut act_save = false;
+        let mut act_save_as = false;
+        let mut act_undo = false;
+        let mut act_redo = false;
+        let mut act_dup = false;
+        let mut act_del = false;
+        let mut act_all = false;
+        let mut act_fit = false;
+        let mut act_rename = false;
+        let mut act_zin = false;
+        let mut act_zout = false;
+        let mut act_esc = false;
+        let mut act_select_tool = false;
+        let mut act_connect_tool = false;
+        let mut nudge = egui::Vec2::ZERO;
+
+        ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            if cmd && i.key_pressed(Key::N) {
+                act_new = true;
+            }
+            if cmd && i.key_pressed(Key::O) {
+                act_open = true;
+            }
+            if cmd && i.key_pressed(Key::S) {
+                if i.modifiers.shift {
+                    act_save_as = true;
+                } else {
+                    act_save = true;
+                }
+            }
+            if !typing && cmd && i.key_pressed(Key::Z) {
+                if i.modifiers.shift {
+                    act_redo = true;
+                } else {
+                    act_undo = true;
+                }
+            }
+            if !typing && cmd && i.key_pressed(Key::Y) {
+                act_redo = true;
+            }
+            if !typing && cmd && i.key_pressed(Key::D) {
+                act_dup = true;
+            }
+            if !typing && cmd && i.key_pressed(Key::A) {
+                act_all = true;
+            }
+            if cmd && i.key_pressed(Key::Num0) {
+                act_fit = true;
+            }
+            if cmd && (i.key_pressed(Key::Equals) || i.key_pressed(Key::Plus)) {
+                act_zin = true;
+            }
+            if cmd && i.key_pressed(Key::Minus) {
+                act_zout = true;
+            }
+            if !typing && !cmd {
+                if i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace) {
+                    act_del = true;
+                }
+                if i.key_pressed(Key::F2) {
+                    act_rename = true;
+                }
+                if i.key_pressed(Key::Escape) {
+                    act_esc = true;
+                }
+                if i.key_pressed(Key::V) {
+                    act_select_tool = true;
+                }
+                if i.key_pressed(Key::C) {
+                    act_connect_tool = true;
+                }
+                let step = if i.modifiers.shift { 10.0 } else { 1.0 };
+                if i.key_pressed(Key::ArrowLeft) {
+                    nudge.x -= step;
+                }
+                if i.key_pressed(Key::ArrowRight) {
+                    nudge.x += step;
+                }
+                if i.key_pressed(Key::ArrowUp) {
+                    nudge.y -= step;
+                }
+                if i.key_pressed(Key::ArrowDown) {
+                    nudge.y += step;
+                }
+            }
+        });
+
+        if act_new {
+            self.new_doc();
+        }
+        if act_open {
+            self.open_dialog();
+        }
+        if act_save_as {
+            self.save_active(true);
+        } else if act_save {
+            self.save_active(false);
+        }
+        if act_undo {
+            self.undo();
+        }
+        if act_redo {
+            self.redo();
+        }
+        if act_dup {
+            self.duplicate_selection();
+        }
+        if act_del {
+            self.delete_selection();
+        }
+        if act_all {
+            self.selection = self.docs[self.active]
+                .diagram
+                .nodes
+                .iter()
+                .map(|n| n.id)
+                .collect();
+            self.selected_flow = None;
+        }
+        if act_fit {
+            self.fit_view();
+        }
+        if act_zin {
+            self.zoom_by(1.2);
+        }
+        if act_zout {
+            self.zoom_by(1.0 / 1.2);
+        }
+        if act_rename {
+            if let Some(id) = self.selection.iter().next().copied() {
+                self.start_rename(id);
+            }
+        }
+        if act_select_tool {
+            self.tool = Tool::Select;
+            self.connect_from = None;
+        }
+        if act_connect_tool {
+            self.tool = if self.tool == Tool::Connect {
+                Tool::Select
+            } else {
+                Tool::Connect
+            };
+        }
+        if act_esc {
+            self.tool = Tool::Select;
+            self.connect_from = None;
+            self.drag = None;
+            self.quick_add = None;
+            self.palette_drag = None;
+            self.rename = None;
+        }
+        if nudge != egui::Vec2::ZERO && !self.selection.is_empty() && self.rename.is_none() {
+            let before = self.docs[self.active].diagram.clone();
+            let idx = self.active;
+            for id in self.selection.clone() {
+                if let Some(n) = self.docs[idx].diagram.node_mut(id) {
+                    n.x += nudge.x;
+                    n.y += nudge.y;
+                }
+            }
+            self.commit_edit(before);
+        }
+    }
+}
+
+impl App {
+    /// One frame of the whole application. Kept separate from `eframe::App` so the
+    /// interface can also be driven headlessly by tests.
+    pub fn frame(&mut self, ctx: &Context) {
+        self.frame_ms = ctx.input(|i| i.stable_dt) * 1000.0;
+        // Ask before closing the window when any tab has unsaved changes.
+        if !self.allow_close
+            && ctx.input(|i| i.viewport().close_requested())
+            && self.docs.iter().any(|d| d.dirty)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.exit_prompt = true;
+        }
+        self.handle_screenshot(ctx);
+        self.handle_dropped_files(ctx);
+        self.handle_shortcuts(ctx);
+        self.autosave_tick();
+
+        self.issues = self.docs[self.active].diagram.validate();
+
+        if self.chrome_hidden {
+            egui::CentralPanel::default()
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    canvas::show(self, ui);
+                });
+            if let Some(exp) = &mut self.png_export {
+                exp.frames += 1;
+            }
+            let stage = self.png_export.as_ref().map(|e| e.stage).unwrap_or(0);
+            let frames = self.png_export.as_ref().map(|e| e.frames).unwrap_or(0);
+            if stage == 1 {
+                // The window may still be settling to the final screen size on the first
+                // frames; fitting too early would crop the exported image.
+                if frames >= 4 {
+                    self.fit_clean();
+                    if let Some(exp) = &mut self.png_export {
+                        exp.stage = 2;
+                    }
+                }
+                ctx.request_repaint();
+            } else if stage == 2 {
+                // This frame is drawn with the clean, fitted view; capture it now.
+                if let Some(exp) = &mut self.png_export {
+                    exp.stage = 3;
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                ctx.request_repaint();
+            }
+            return;
+        }
+
+        self.top_bar(ctx);
+        self.toolbar(ctx);
+        self.status_bar(ctx);
+        self.left_panel(ctx);
+        self.right_panel(ctx);
+        self.central(ctx);
+
+        if self.palette_drag.is_some() && ctx.input(|i| i.pointer.any_released()) {
+            self.palette_drag = None;
+        }
+
+        self.overlays(ctx);
+        self.windows(ctx);
+
+        if self
+            .toasts
+            .iter()
+            .any(|t| t.born.elapsed().as_secs_f32() < 4.6)
+        {
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
+        if self.autosave && self.docs.iter().any(|d| d.dirty) {
+            ctx.request_repaint_after(Duration::from_secs(4));
+        }
+        if self.png_export.is_some() {
+            ctx.request_repaint();
+        }
+        if let Some(shot) = &mut self.shot {
+            shot.frames += 1;
+            ctx.request_repaint();
+            if shot.frames >= 120 && !shot.requested {
+                shot.requested = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+            }
+            if shot.frames > 900 {
+                std::process::exit(2);
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.frame(ctx);
+    }
+}
+
+/// Helper used by the palette drag preview and the toolbar.
+pub fn apply_palette_click(app: &mut App, kind: NodeKind) {
+    if app.tool == Tool::Place(kind) {
+        app.tool = Tool::Select;
+    } else {
+        app.tool = Tool::Place(kind);
+        app.connect_from = None;
+        app.quick_add = None;
+    }
+}
+
+pub fn color_swatch_fill(c: Option<[u8; 3]>) -> Color32 {
+    c.map(|v| Color32::from_rgb(v[0], v[1], v[2]))
+        .unwrap_or(Color32::from_rgb(35, 42, 54))
+}
+
+pub fn swatch_clicked(ui: &mut Ui, color: Option<[u8; 3]>, selected: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::click());
+    let p = ui.painter().clone();
+    rrect_stroke(
+        &p,
+        rect,
+        6.0,
+        color_swatch_fill(color),
+        egui::Stroke::new(
+            if selected { 2.0 } else { 1.0_f32 },
+            if selected { ACCENT } else { BORDER },
+        ),
+    );
+    if color.is_none() {
+        p.line_segment(
+            [
+                rect.left_bottom() + vec2(4.0, -4.0),
+                rect.right_top() + vec2(-4.0, 4.0),
+            ],
+            egui::Stroke::new(1.3_f32, FAINT),
+        );
+    }
+    resp.on_hover_text("Cor de fundo").clicked()
+}
