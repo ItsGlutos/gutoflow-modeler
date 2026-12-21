@@ -17,6 +17,9 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`.
+- É um **recurso educacional aberto (REA)**: código sob **MIT** e documentação sob
+  **CC BY 4.0**, titular **ItsGlutos** (veja `LICENSE`, `LICENSE-DOCS.md` e
+  `THIRD_PARTY_NOTICES.md`).
 
 ## 2. Regras de ouro (não negociáveis)
 
@@ -47,6 +50,15 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
    leve (8 dependências diretas). Se adicionar, fixe a versão no `Cargo.toml`, rode os
    testes e explique no commit por que ela vale o peso.
+9. **Licenças e REA:** não remova `LICENSE` (MIT), `LICENSE-DOCS.md` (CC BY 4.0) nem
+   `THIRD_PARTY_NOTICES.md`. Código novo entra sob MIT (mantenha a linha
+   `SPDX-License-Identifier: MIT` no topo dos arquivos); documentação entra sob CC BY 4.0.
+   Só aceite dependência ou arquivo de terceiros com licença compatível (MIT, Apache-2.0,
+   BSD, ISC, Zlib; OFL/UFL para fontes) e registre a origem. Depois de mudar
+   `Cargo.toml`/`Cargo.lock`, rode `scripts\third-party.ps1` e versione o
+   `THIRD_PARTY_NOTICES.md` atualizado. Nunca copie imagem, ícone, texto ou código de
+   terceiros (muito menos do Bizagi) sem licença e registro; os ícones atuais são
+   desenhados por código.
 
 ## 3. Comandos (executar na pasta `app/`)
 
@@ -60,6 +72,7 @@ cargo build --release                  # target\release\gutoflow-modeler.exe (se
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
+powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
 - No Windows, o build `release` usa `#![windows_subsystem = "windows"]` e não abre
@@ -288,6 +301,12 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   (`app_icon`), mas o `.exe` não tem ícone embutido de recurso do Windows.
 - **Sem servidor de desenvolvimento:** para depurar visualmente, use `--screenshot` e leia
   o PNG gerado.
+- **Licenças e marca:** o titular dos direitos autorais está como o nome informal do git
+  (`ItsGlutos`); se a pessoa quiser nome completo ou instituição, troque em `LICENSE`,
+  `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
+  registro da marca "GutoFlow" no INPI. Ter as licenças no repositório não basta para o
+  material circular como REA: o projeto ainda precisa ser publicado (por exemplo, num
+  repositório público) com esses arquivos junto.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
@@ -299,4 +318,7 @@ O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP
       da tabela de compatibilidade.
 - [ ] Se a tela mudou, `docs/screenshot.png` foi refeita e conferida a olho.
 - [ ] `CHANGELOG.md` atualizado e commit no padrão.
+- [ ] Se mudou dependências, `scripts\third-party.ps1` foi rodado e
+      `THIRD_PARTY_NOTICES.md` está atualizado; nenhum arquivo de terceiros entrou sem
+      licença compatível e registro de origem.
 - [ ] Nenhum arquivo fora de `app/` foi tocado.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! The diagram canvas: view transform, input handling and all painting.
 
 use crate::app::App;

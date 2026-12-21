@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Application state, document management, saving and global shortcuts.
 
 use crate::canvas::{self, DragState, QuickAddState, RenameState, Tool, View, SNAP};

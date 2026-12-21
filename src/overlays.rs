@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Floating canvas overlays, popups, toasts and dialog windows.
 
 use crate::app::*;

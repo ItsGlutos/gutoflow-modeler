@@ -2,6 +2,8 @@
 
 Editor de processos **BPMN 2.0** para desktop, leve e rápido, feito em Rust com egui/eframe.
 A tela é em português, o programa é um único executável e tudo funciona sem internet.
+É um **recurso educacional aberto (REA)**: o código é livre sob licença MIT e a
+documentação é livre sob CC BY 4.0.
 
 ![Tela do GutoFlow Modeler](docs/screenshot.png)
 
@@ -105,11 +107,15 @@ Opções de linha de comando:
 ```
 app/
 ├─ Cargo.toml, Cargo.lock      dependências fixadas
+├─ LICENSE                     código sob licença MIT (Copyright 2026 ItsGlutos)
+├─ LICENSE-DOCS.md             documentação sob CC BY 4.0, com o texto legal em português
+├─ THIRD_PARTY_NOTICES.md      licenças dos 280 pacotes Rust e das fontes embutidas
 ├─ README.md                   este arquivo
 ├─ AGENTS.md                   guia de passagem para o próximo agente de código
 ├─ CHANGELOG.md                o que mudou em cada versão
 ├─ docs/                       captura de tela oficial e roteiro de melhorias
 ├─ scripts/check.ps1           verificação completa em um comando
+├─ scripts/third-party.ps1     refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
 └─ src/
    ├─ main.rs                  janela, ícone, argumentos de linha de comando
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
@@ -124,6 +130,44 @@ app/
 ```
 
 Detalhes de arquitetura, convenções e armadilhas estão no [AGENTS.md](AGENTS.md).
+
+## Licença e uso como recurso educacional aberto (REA)
+
+Titular dos direitos autorais: **ItsGlutos** (2026). O projeto usa duas licenças abertas,
+adequadas ao tipo de obra:
+
+| O que | Licença | Arquivo |
+| --- | --- | --- |
+| Código-fonte (`src/`, `scripts/`, `Cargo.toml`) | **MIT** — use, copie, modifique, distribua e venda, mantendo o aviso de direitos autorais e a licença | [LICENSE](LICENSE) |
+| Documentação (`README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/ROADMAP.md`) e imagens em `docs/` | **CC BY 4.0** — compartilhe e adapte para qualquer fim, inclusive comercial, com crédito, aviso de alterações, referência à licença e sem sugerir endosso | [LICENSE-DOCS.md](LICENSE-DOCS.md) |
+| Bibliotecas e fontes de terceiros | Licenças próprias (MIT, Apache-2.0, OFL, Unicode, BSD, entre outras) | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
+
+**Como dar crédito (exemplo):**
+
+> "GutoFlow Modeler" por ItsGlutos — código sob licença MIT
+> (<https://opensource.org/license/mit>) e documentação sob CC BY 4.0
+> (<https://creativecommons.org/licenses/by/4.0/>). Alterações: [descreva, se houver].
+
+Em texto simples, para um curso ou material didático:
+
+> GutoFlow Modeler, de ItsGlutos — código sob licença MIT, documentação sob CC BY 4.0.
+
+**Ao redistribuir o programa** (o `.exe` ou uma versão modificada), leve junto `LICENSE`
+e `THIRD_PARTY_NOTICES.md`: a MIT exige incluir o aviso de direitos autorais e a permissão
+nas cópias, e as fontes embutidas (Ubuntu, Hack, Noto Emoji, Emoji Icon Font) têm avisos
+próprios. O nome e o logotipo "GutoFlow" identificam o projeto original; a licença não dá
+direito a usá-los para sugerir que uma versão modificada é oficial ou foi endossada pelo
+autor.
+
+**Origem do conteúdo:** o programa foi escrito do zero a partir do pedido da pessoa, sem
+abrir, copiar ou descompilar o Bizagi Modeler (clean room). Os ícones são desenhados por
+código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e a
+captura em `docs/screenshot.png` é do próprio GutoFlow Modeler. As únicas obras de
+terceiros são as bibliotecas e fontes listadas em `THIRD_PARTY_NOTICES.md`. Ao adicionar
+um arquivo novo (imagem, som, fonte, texto), registre a origem e a licença dele.
+
+Este texto é um resumo prático, não é parecer jurídico. Se o uso for institucional e
+exigir comprovação formal, um responsável jurídico pode conferir os arquivos de licença.
 
 ## Versão
 

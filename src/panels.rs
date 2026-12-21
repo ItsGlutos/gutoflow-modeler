@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Top bar, toolbar, status bar, palette and inspector shell.
 
 use crate::app::*;

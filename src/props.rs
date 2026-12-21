@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Inspector tabs: properties, model settings, validation and history.
 
 use crate::app::*;

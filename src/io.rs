@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Reading, writing and exporting diagrams.
 
 use crate::model::{Diagram, Flow, Lane, Node, NodeKind, LANE_WIDTH};

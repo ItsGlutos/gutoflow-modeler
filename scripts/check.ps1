@@ -1,4 +1,5 @@
 ﻿#Requires -Version 5.1
+# SPDX-License-Identifier: MIT
 <#
     Verificação completa do GutoFlow Modeler.
 

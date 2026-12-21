@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Colours, text styles and small reusable drawing helpers.
 
 use crate::model::NodeKind;

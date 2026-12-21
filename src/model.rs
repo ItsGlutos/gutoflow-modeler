@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Diagram model: nodes, flows, lanes and the operations the editor needs.
 
 use egui::{pos2, vec2, Color32, Pos2, Rect, Vec2};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //! Headless interface tests: the real `App::frame` is driven with synthetic input,
 //! without opening a window.
 
