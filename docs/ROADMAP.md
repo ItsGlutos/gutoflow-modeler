@@ -14,11 +14,11 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 
 ## Candidatos de alto valor
 
-- **Publicar como REA:** as licenças já estão no repositório (MIT para o código, CC BY 4.0
-  para a documentação), mas o material só circula como recurso educacional aberto quando
-  for publicado (por exemplo, num repositório público) junto com `LICENSE`,
-  `LICENSE-DOCS.md` e `THIRD_PARTY_NOTICES.md`. Decidir também se o titular fica como
-  "ItsGlutos" ou com nome completo/instituição.
+- **Divulgar o REA publicado:** as licenças estão no repositório (MIT para o código,
+  CC BY 4.0 para a documentação) e o projeto já está público em
+  <https://github.com/ItsGlutos/gutoflow-modeler>. Falta divulgar, decidir se o titular
+  fica como "ItsGlutos" ou com nome completo/instituição e lançar a primeira versão no
+  Releases junto com o instalador.
 - **Exportar em PDF:** gerar um PDF vetorial de uma página a partir do mesmo desenho do
   SVG (sem dependências pesadas, se possível) e oferecer em Exportar.
 - **Abrir por duplo clique (Windows):** associar `.gflow`/`.fluxo` ao executável, aceitar

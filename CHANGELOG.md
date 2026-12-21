@@ -15,6 +15,8 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   (`THIRD_PARTY_NOTICES.md`, refeito por `scripts/third-party.ps1`).
 - Seção "Licença e uso como recurso educacional aberto (REA)" no `README.md` e regras de
   licença no `AGENTS.md`.
+- **Repositório público:** <https://github.com/ItsGlutos/gutoflow-modeler>, com o código
+  sob MIT e a documentação sob CC BY 4.0.
 
 ## [0.2.0] — 21/12/2026
 

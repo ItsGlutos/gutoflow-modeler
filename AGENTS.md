@@ -304,9 +304,10 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
 - **Licenças e marca:** o titular dos direitos autorais está como o nome informal do git
   (`ItsGlutos`); se a pessoa quiser nome completo ou instituição, troque em `LICENSE`,
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
-  registro da marca "GutoFlow" no INPI. Ter as licenças no repositório não basta para o
-  material circular como REA: o projeto ainda precisa ser publicado (por exemplo, num
-  repositório público) com esses arquivos junto.
+  registro da marca "GutoFlow" no INPI. O projeto está publicado em
+  <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. Ainda não há release
+  nem instalador publicados — o próximo passo é lançar a primeira versão no Releases.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

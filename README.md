@@ -3,7 +3,8 @@
 Editor de processos **BPMN 2.0** para desktop, leve e rápido, feito em Rust com egui/eframe.
 A tela é em português, o programa é um único executável e tudo funciona sem internet.
 É um **recurso educacional aberto (REA)**: o código é livre sob licença MIT e a
-documentação é livre sob CC BY 4.0.
+documentação é livre sob CC BY 4.0. O código público fica em
+<https://github.com/ItsGlutos/gutoflow-modeler>.
 
 ![Tela do GutoFlow Modeler](docs/screenshot.png)
 
