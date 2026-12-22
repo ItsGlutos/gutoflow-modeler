@@ -107,8 +107,17 @@ fn app_icon() -> egui::IconData {
 
 fn main() -> eframe::Result {
     let shot = parse_arg("--screenshot");
-    let export_png = parse_arg("--export-png");
-    let unattended = shot.is_some() || export_png.is_some();
+    if let Some(path) = parse_arg("--export-pdf") {
+        if let Err(error) = io::export_pdf(&path, &model::sample()) {
+            eprintln!("{error}");
+            std::process::exit(3);
+        }
+        return Ok(());
+    }
+    let export_image = parse_arg("--export-png")
+        .map(|path| (path, app::RasterFormat::Png))
+        .or_else(|| parse_arg("--export-jpg").map(|path| (path, app::RasterFormat::Jpg)));
+    let unattended = shot.is_some() || export_image.is_some();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(APP_NAME)
         .with_inner_size([1500.0, 940.0])
@@ -135,6 +144,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, shot, export_png)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, shot, export_image)))),
     )
 }

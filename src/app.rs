@@ -91,8 +91,16 @@ pub struct ShotState {
     pub requested: bool,
 }
 
-pub struct PngExport {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RasterFormat {
+    Png,
+    Jpg,
+}
+
+/// A clean viewport capture waiting for the window to settle before saving.
+pub struct ImageExport {
     pub path: PathBuf,
+    pub format: RasterFormat,
     pub stage: u8,
     pub frames: u32,
     pub restore_sel: BTreeSet<Id>,
@@ -101,9 +109,12 @@ pub struct PngExport {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ExportKind {
+    Gflow,
     Bpmn,
     Svg,
     Png,
+    Jpg,
+    Pdf,
     Csv,
 }
 
@@ -146,13 +157,13 @@ pub struct App {
     pub frame_ms: f32,
     pub backdrop_blur: Option<Arc<crate::backdrop::BackdropBlur>>,
     pub shot: Option<ShotState>,
-    pub png_export: Option<PngExport>,
+    pub image_export: Option<ImageExport>,
     pub light_export: bool,
     pub chrome_hidden: bool,
     pub close_prompt: Option<usize>,
     pub needs_fit: bool,
     pub last_undo_time: Option<Instant>,
-    pub png_export_quit: bool,
+    pub image_export_quit: bool,
     pub exit_prompt: bool,
     pub allow_close: bool,
     /// Time and position of the last click on the canvas, used to require that a
@@ -164,10 +175,10 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         shot_path: Option<PathBuf>,
-        export_png: Option<PathBuf>,
+        export_image: Option<(PathBuf, RasterFormat)>,
     ) -> Self {
         let cfg = io::load_config();
-        let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_png, true);
+        let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_image, true);
         app.backdrop_blur = cc.gl.as_ref().and_then(|gl| {
             crate::backdrop::BackdropBlur::new(Arc::clone(gl))
                 .ok()
@@ -180,11 +191,11 @@ impl App {
         ctx: &Context,
         cfg: io::Config,
         shot_path: Option<PathBuf>,
-        export_png: Option<PathBuf>,
+        export_image: Option<(PathBuf, RasterFormat)>,
         allow_recovery: bool,
     ) -> Self {
         apply_style(ctx, cfg.theme);
-        let is_shot = shot_path.is_some() || export_png.is_some();
+        let is_shot = shot_path.is_some() || export_image.is_some();
         let mut app = Self {
             docs: Vec::new(),
             active: 0,
@@ -233,13 +244,13 @@ impl App {
                 frames: 0,
                 requested: false,
             }),
-            png_export: None,
+            image_export: None,
             light_export: false,
             chrome_hidden: false,
             close_prompt: None,
             needs_fit: true,
             last_undo_time: None,
-            png_export_quit: false,
+            image_export_quit: false,
             exit_prompt: false,
             allow_close: false,
             last_canvas_click: None,
@@ -249,15 +260,16 @@ impl App {
             app.docs[0].diagram.apply_precision_routes();
         }
 
-        if let Some(path) = export_png {
-            app.png_export = Some(PngExport {
+        if let Some((path, format)) = export_image {
+            app.image_export = Some(ImageExport {
                 path,
+                format,
                 stage: 1,
                 frames: 0,
                 restore_sel: BTreeSet::new(),
                 restore_flow: None,
             });
-            app.png_export_quit = true;
+            app.image_export_quit = true;
             app.chrome_hidden = true;
             app.light_export = true;
             app.needs_fit = false;
@@ -691,10 +703,17 @@ impl App {
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let mut dlg = rfd::FileDialog::new()
             .add_filter(
-                "Diagramas (*.gflow, *.fluxo, *.bpmn)",
-                &[io::PROJECT_EXT, io::LEGACY_PROJECT_EXT, "bpmn", "xml"],
+                "Diagramas (*.bpm, *.gflow, *.fluxo, *.bpmn)",
+                &[
+                    io::PROJECT_EXT,
+                    io::GFLOW_EXT,
+                    io::LEGACY_PROJECT_EXT,
+                    "bpmn",
+                    "xml",
+                ],
             )
-            .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+            .add_filter("Projeto GutoFlow (*.bpm)", &[io::PROJECT_EXT])
+            .add_filter("Projeto GutoFlow 0.2 (*.gflow)", &[io::GFLOW_EXT])
             .add_filter("Projeto antigo Fluxo (*.fluxo)", &[io::LEGACY_PROJECT_EXT])
             .add_filter("BPMN 2.0 (*.bpmn)", &["bpmn"]);
         if let Some(d) = dir {
@@ -727,7 +746,7 @@ impl App {
         match io::open_any(&path) {
             Ok(diagram) => {
                 let title = diagram.name.clone();
-                // Imported BPMN files stay unsaved so Ctrl+S asks for a .gflow destination.
+                // Imported BPMN files stay unsaved so Ctrl+S asks for a .bpm destination.
                 let stored = if is_bpmn { None } else { Some(path.clone()) };
                 self.docs.push(Doc::new(diagram, stored));
                 self.active = self.docs.len() - 1;
@@ -844,7 +863,7 @@ impl App {
                     io::PROJECT_EXT
                 );
                 let mut dlg = rfd::FileDialog::new()
-                    .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+                    .add_filter("Projeto GutoFlow (*.bpm)", &[io::PROJECT_EXT])
                     .set_file_name(&default);
                 if let Some(dir) = current.as_ref().and_then(|p| p.parent()) {
                     dlg = dlg.set_directory(dir);
@@ -872,7 +891,7 @@ impl App {
             io::PROJECT_EXT
         );
         let mut dlg = rfd::FileDialog::new()
-            .add_filter("Projeto GutoFlow (*.gflow)", &[io::PROJECT_EXT])
+            .add_filter("Projeto GutoFlow (*.bpm)", &[io::PROJECT_EXT])
             .set_file_name(&default);
         if let Some(dir) = self.docs[idx].path.as_ref().and_then(|p| p.parent()) {
             dlg = dlg.set_directory(dir);
@@ -927,6 +946,11 @@ impl App {
             .as_ref()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let (filter, exts, default) = match kind {
+            ExportKind::Gflow => (
+                "Projeto GutoFlow (*.gflow)",
+                &[io::GFLOW_EXT][..],
+                format!("{base}.gflow"),
+            ),
             ExportKind::Bpmn => ("BPMN 2.0 (*.bpmn)", &["bpmn"][..], format!("{base}.bpmn")),
             ExportKind::Svg => (
                 "Imagem vetorial SVG (*.svg)",
@@ -934,6 +958,8 @@ impl App {
                 format!("{base}.svg"),
             ),
             ExportKind::Png => ("Imagem PNG (*.png)", &["png"][..], format!("{base}.png")),
+            ExportKind::Jpg => ("Imagem JPEG (*.jpg)", &["jpg"][..], format!("{base}.jpg")),
+            ExportKind::Pdf => ("Documento PDF (*.pdf)", &["pdf"][..], format!("{base}.pdf")),
             ExportKind::Csv => ("Planilha CSV (*.csv)", &["csv"][..], format!("{base}.csv")),
         };
         let mut dlg = rfd::FileDialog::new()
@@ -945,9 +971,14 @@ impl App {
         let Some(p) = dlg.save_file() else { return };
         let p = Self::with_ext(p, exts[0]);
         match kind {
-            ExportKind::Png => {
-                self.png_export = Some(PngExport {
+            ExportKind::Png | ExportKind::Jpg => {
+                self.image_export = Some(ImageExport {
                     path: p,
+                    format: if kind == ExportKind::Png {
+                        RasterFormat::Png
+                    } else {
+                        RasterFormat::Jpg
+                    },
                     stage: 1,
                     frames: 0,
                     restore_sel: self.selection.clone(),
@@ -970,10 +1001,12 @@ impl App {
                 let res = {
                     let d = &self.docs[idx].diagram;
                     match kind {
+                        ExportKind::Gflow => io::save_project(&p, d),
                         ExportKind::Bpmn => io::export_bpmn(&p, d),
                         ExportKind::Svg => io::export_svg(&p, d),
+                        ExportKind::Pdf => io::export_pdf(&p, d),
                         ExportKind::Csv => io::export_csv(&p, d),
-                        ExportKind::Png => unreachable!(),
+                        ExportKind::Png | ExportKind::Jpg => unreachable!(),
                     }
                 };
                 match res {
@@ -1046,10 +1079,13 @@ impl App {
                 std::process::exit(0);
             }
         }
-        if let Some(exp) = self.png_export.take() {
+        if let Some(exp) = self.image_export.take() {
             if exp.stage >= 3 {
-                let saved = io::save_png(&exp.path, &img);
-                if self.png_export_quit {
+                let saved = match exp.format {
+                    RasterFormat::Png => io::save_png(&exp.path, &img),
+                    RasterFormat::Jpg => io::save_jpg(&exp.path, &img),
+                };
+                if self.image_export_quit {
                     std::process::exit(if saved.is_ok() { 0 } else { 3 });
                 }
                 match saved {
@@ -1069,7 +1105,7 @@ impl App {
                 self.light_export = false;
                 self.needs_fit = true;
             } else {
-                self.png_export = Some(exp);
+                self.image_export = Some(exp);
             }
         }
     }
@@ -1316,24 +1352,24 @@ impl App {
                 .show(ctx, |ui| {
                     canvas::show(self, ui);
                 });
-            if let Some(exp) = &mut self.png_export {
+            if let Some(exp) = &mut self.image_export {
                 exp.frames += 1;
             }
-            let stage = self.png_export.as_ref().map(|e| e.stage).unwrap_or(0);
-            let frames = self.png_export.as_ref().map(|e| e.frames).unwrap_or(0);
+            let stage = self.image_export.as_ref().map(|e| e.stage).unwrap_or(0);
+            let frames = self.image_export.as_ref().map(|e| e.frames).unwrap_or(0);
             if stage == 1 {
                 // The window may still be settling to the final screen size on the first
                 // frames; fitting too early would crop the exported image.
                 if frames >= 4 {
                     self.fit_clean();
-                    if let Some(exp) = &mut self.png_export {
+                    if let Some(exp) = &mut self.image_export {
                         exp.stage = 2;
                     }
                 }
                 ctx.request_repaint();
             } else if stage == 2 {
                 // This frame is drawn with the clean, fitted view; capture it now.
-                if let Some(exp) = &mut self.png_export {
+                if let Some(exp) = &mut self.image_export {
                     exp.stage = 3;
                 }
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
@@ -1373,7 +1409,7 @@ impl App {
         if self.autosave && self.docs.iter().any(|d| d.dirty) {
             ctx.request_repaint_after(Duration::from_secs(4));
         }
-        if self.png_export.is_some() {
+        if self.image_export.is_some() {
             ctx.request_repaint();
         }
         if let Some(shot) = &mut self.shot {

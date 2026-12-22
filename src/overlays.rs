@@ -263,7 +263,7 @@ impl App {
                     }
                     // Keep automated screenshots deterministic even when the system
                     // pointer happens to rest over the minimap while they are taken.
-                    if self.shot.is_none() && self.png_export.is_none() {
+                    if self.shot.is_none() && self.image_export.is_none() {
                         resp.on_hover_text("Mapa do diagrama: clique para ir até o ponto");
                     }
                 });
@@ -912,7 +912,7 @@ impl App {
                         .show(ui, |ui| {
                             for (k, d) in [
                                 ("Ctrl+N", "Novo diagrama em uma nova aba"),
-                                ("Ctrl+O", "Abrir um projeto .gflow (ou .fluxo antigo) ou um arquivo .bpmn"),
+                                ("Ctrl+O", "Abrir um projeto .bpm (ou .gflow/.fluxo antigos) ou um arquivo .bpmn"),
                                 ("Ctrl+S", "Salvar o projeto e guardar uma versão"),
                                 ("Ctrl+Shift+S", "Salvar como: escolher outro nome ou pasta"),
                                 ("Ctrl+Z / Ctrl+Y", "Desfazer / Refazer"),
@@ -950,7 +950,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(
-                            "Salvar (Ctrl+S) grava o projeto .gflow e guarda uma versão no histórico.\nSalvar como escolhe outro nome ou pasta; Salvar uma cópia cria um arquivo extra.\nExportar gera BPMN 2.0, SVG, PNG ou planilha CSV sem alterar o projeto.\nO autosave grava a cada 20 segundos. Se o programa fechar sem salvar, o trabalho é oferecido ao reabrir.",
+                            "Salvar (Ctrl+S) grava o projeto .bpm e guarda uma versão no histórico.\nSalvar como escolhe outro nome ou pasta; Salvar uma cópia cria um arquivo extra.\nExportar gera projeto .gflow, BPMN 2.0, SVG, PNG, JPG, PDF ou planilha CSV sem alterar o projeto.\nO autosave grava a cada 20 segundos. Se o programa fechar sem salvar, o trabalho é oferecido ao reabrir.",
                         )
                         .size(12.0)
                         .color(t.muted),
@@ -985,7 +985,7 @@ impl App {
                     );
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Desenhe fluxos com raias, eventos, atividades e decisões no padrão BPMN 2.0. Salve em projeto (.gflow), BPMN, SVG, PNG ou CSV, com autosave, histórico de versões e desfazer ilimitado na prática. Projetos .fluxo da versão anterior continuam abrindo.")
+                        RichText::new("Desenhe fluxos com raias, eventos, atividades e decisões no padrão BPMN 2.0. Salve em projeto (.bpm) e exporte em .gflow, BPMN, SVG, PNG, JPG, PDF ou CSV, com autosave, histórico de versões e desfazer ilimitado na prática. Projetos .gflow e .fluxo de versões anteriores continuam abrindo.")
                             .size(12.5)
                             .color(t.text),
                     );

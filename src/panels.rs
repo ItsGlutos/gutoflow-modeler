@@ -901,6 +901,14 @@ impl App {
         );
         ui.add_space(2.0);
         if ui
+            .button("Projeto GutoFlow   ·   .gflow")
+            .on_hover_text("Cópia editável do projeto, compatível com versões anteriores")
+            .clicked()
+        {
+            ui.close_menu();
+            self.export(ExportKind::Gflow, ui.ctx());
+        }
+        if ui
             .button("BPMN 2.0   ·   .bpmn")
             .on_hover_text("Abre em qualquer ferramenta BPMN")
             .clicked()
@@ -923,6 +931,22 @@ impl App {
         {
             ui.close_menu();
             self.export(ExportKind::Png, ui.ctx());
+        }
+        if ui
+            .button("Imagem JPG   ·   .jpg")
+            .on_hover_text("Foto leve do diagrama para compartilhar")
+            .clicked()
+        {
+            ui.close_menu();
+            self.export(ExportKind::Jpg, ui.ctx());
+        }
+        if ui
+            .button("Documento PDF   ·   .pdf")
+            .on_hover_text("Uma página vetorial para imprimir e enviar")
+            .clicked()
+        {
+            ui.close_menu();
+            self.export(ExportKind::Pdf, ui.ctx());
         }
         if ui
             .button("Planilha de elementos   ·   .csv")

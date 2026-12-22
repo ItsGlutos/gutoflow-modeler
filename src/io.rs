@@ -15,8 +15,11 @@ pub const PROJECT_FORMAT: &str = "gutoflow-modeler";
 /// Identificador gravado pela versão anterior (Fluxo Modeler). Continua aceito na leitura.
 pub const LEGACY_PROJECT_FORMAT: &str = "fluxo-modeler";
 pub const PROJECT_VERSION: u32 = 1;
-/// Extensão do projeto nativo.
-pub const PROJECT_EXT: &str = "gflow";
+/// Extensão do projeto nativo, criado e modificado pelo GutoFlow Modeler.
+pub const PROJECT_EXT: &str = "bpm";
+/// Extensão usada pela versão 0.2 nos projetos nativos. Continua abrindo e
+/// também pode ser escolhida em Exportar.
+pub const GFLOW_EXT: &str = "gflow";
 /// Extensão usada pela versão anterior; arquivos com ela continuam abrindo.
 pub const LEGACY_PROJECT_EXT: &str = "fluxo";
 
@@ -95,7 +98,7 @@ pub fn open_any(path: &Path) -> Result<Diagram, String> {
         .unwrap_or_default();
     match ext.as_str() {
         "bpmn" | "xml" => import_bpmn(path),
-        "gflow" | "fluxo" | "json" => load_project(path),
+        "bpm" | "gflow" | "fluxo" | "json" => load_project(path),
         _ => load_project(path).or_else(|_| import_bpmn(path)),
     }
 }
@@ -734,6 +737,17 @@ pub fn export_svg(path: &Path, d: &Diagram) -> Result<(), String> {
                         ));
                     }
                 }
+                if !n.name.trim().is_empty() {
+                    let lines = wrap_lines(&n.name, 170.0, 11.0);
+                    for (i, line) in lines.iter().enumerate().take(2) {
+                        s.push_str(&format!(
+                            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"11\" fill=\"#334155\">{}</text>\n",
+                            num(cx),
+                            num(n.y + n.h + 15.0 + i as f32 * 13.0),
+                            esc(line)
+                        ));
+                    }
+                }
             }
             _ => {
                 s.push_str(&format!(
@@ -778,6 +792,698 @@ pub fn save_png(path: &Path, image: &egui::ColorImage) -> Result<(), String> {
         .map_err(|e| format!("Não foi possível salvar a imagem: {e}"))
 }
 
+/// Saves a viewport capture as a real JPEG. Transparent pixels are flattened
+/// over white because JPEG has no alpha channel.
+pub fn save_jpg(path: &Path, image: &egui::ColorImage) -> Result<(), String> {
+    let [w, h] = image.size;
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for px in &image.pixels {
+        let [r, g, b, a] = px.to_array();
+        let blend = |c: u8| (((c as u16 * a as u16) + 255 * (255 - a as u16) + 127) / 255) as u8;
+        rgb.extend_from_slice(&[blend(r), blend(g), blend(b)]);
+    }
+    let mut jpeg = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92);
+    encoder
+        .encode(&rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8)
+        .map_err(|e| format!("Não foi possível preparar a imagem JPEG: {e}"))?;
+    write_atomic(path, &jpeg)
+}
+
+fn pdf_num(v: f32) -> String {
+    let r = (v * 1000.0).round() / 1000.0;
+    if (r - r.round()).abs() < 0.0005 {
+        format!("{}", r.round() as i64)
+    } else {
+        let s = format!("{r:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn pdf_rgb(hex: &str) -> (f32, f32, f32) {
+    let byte = |i: usize| -> f32 {
+        u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f32 / 255.0
+    };
+    (byte(1), byte(3), byte(5))
+}
+
+// Standard Helvetica widths (1/1000 em) for printable ASCII. PDF viewers have
+// these built in, so the file stays vectorial and needs no embedded font.
+const HELVETICA_WIDTHS: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 556, 556, 500, 556, 556, 556, 278, 556, 556, 222, 222, 500,
+    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+const HELVETICA_BOLD_WIDTHS: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
+    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
+fn pdf_base_letter(ch: char) -> char {
+    match ch {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => 'A',
+        'ç' => 'c',
+        'Ç' => 'C',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'È' | 'É' | 'Ê' | 'Ë' => 'E',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'Ì' | 'Í' | 'Î' | 'Ï' => 'I',
+        'ñ' => 'n',
+        'Ñ' => 'N',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' => 'O',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'Ù' | 'Ú' | 'Û' | 'Ü' => 'U',
+        'ý' | 'ÿ' => 'y',
+        'Ý' => 'Y',
+        other => other,
+    }
+}
+
+fn pdf_char_width(ch: char, bold: bool) -> f32 {
+    let special = match ch {
+        '—' | '…' => Some(1000.0),
+        '–' => Some(556.0),
+        '€' => Some(556.0),
+        '“' | '”' => Some(if bold { 500.0 } else { 333.0 }),
+        '‘' | '’' => Some(if bold { 278.0 } else { 222.0 }),
+        '•' => Some(350.0),
+        _ => None,
+    };
+    if let Some(w) = special {
+        return w / 1000.0;
+    }
+    let base = pdf_base_letter(ch);
+    let code = if base.is_ascii_graphic() || base == ' ' {
+        base as usize
+    } else {
+        '?' as usize
+    };
+    let table = if bold {
+        &HELVETICA_BOLD_WIDTHS
+    } else {
+        &HELVETICA_WIDTHS
+    };
+    table[code - 32] as f32 / 1000.0
+}
+
+fn pdf_text_width(text: &str, size: f32, bold: bool) -> f32 {
+    text.chars().map(|c| pdf_char_width(c, bold)).sum::<f32>() * size
+}
+
+fn pdf_winansi(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for ch in text.chars() {
+        let b = match ch {
+            '\u{20AC}' => 0x80,
+            '\u{201A}' => 0x82,
+            '\u{0192}' => 0x83,
+            '\u{201E}' => 0x84,
+            '\u{2026}' => 0x85,
+            '\u{2020}' => 0x86,
+            '\u{2021}' => 0x87,
+            '\u{02C6}' => 0x88,
+            '\u{2030}' => 0x89,
+            '\u{0160}' => 0x8A,
+            '\u{2039}' => 0x8B,
+            '\u{0152}' => 0x8C,
+            '\u{017D}' => 0x8E,
+            '\u{2018}' => 0x91,
+            '\u{2019}' => 0x92,
+            '\u{201C}' => 0x93,
+            '\u{201D}' => 0x94,
+            '\u{2022}' => 0x95,
+            '\u{2013}' => 0x96,
+            '\u{2014}' => 0x97,
+            '\u{02DC}' => 0x98,
+            '\u{2122}' => 0x99,
+            '\u{0161}' => 0x9A,
+            '\u{203A}' => 0x9B,
+            '\u{0153}' => 0x9C,
+            '\u{017E}' => 0x9E,
+            '\u{0178}' => 0x9F,
+            '\t' | '\n' | '\r' => b' ',
+            c if (c as u32) >= 0x20 && (c as u32) <= 0x7E => c as u8,
+            c if (c as u32) >= 0xA0 && (c as u32) <= 0xFF => c as u8,
+            _ => b'?',
+        };
+        out.push(b);
+    }
+    out
+}
+
+struct PdfPage {
+    width: f32,
+    height: f32,
+    ops: Vec<u8>,
+}
+
+impl PdfPage {
+    fn new(width: f32, height: f32) -> Self {
+        Self {
+            width,
+            height,
+            ops: Vec::new(),
+        }
+    }
+
+    fn y(&self, top_y: f32) -> f32 {
+        self.height - top_y
+    }
+
+    fn op(&mut self, text: &str) {
+        self.ops.extend_from_slice(text.as_bytes());
+        self.ops.push(b'\n');
+    }
+
+    fn set_fill(&mut self, hex: &str) {
+        let (r, g, b) = pdf_rgb(hex);
+        self.op(&format!("{} {} {} rg", pdf_num(r), pdf_num(g), pdf_num(b)));
+    }
+
+    fn set_stroke(&mut self, hex: &str) {
+        let (r, g, b) = pdf_rgb(hex);
+        self.op(&format!("{} {} {} RG", pdf_num(r), pdf_num(g), pdf_num(b)));
+    }
+
+    fn paint(&mut self, fill: bool, stroke: bool) {
+        self.op(match (fill, stroke) {
+            (true, true) => "B",
+            (true, false) => "f",
+            (false, true) => "S",
+            (false, false) => "n",
+        });
+    }
+
+    fn prepare_paint(
+        &mut self,
+        fill: Option<&str>,
+        stroke: Option<&str>,
+        line_width: f32,
+        close: bool,
+    ) {
+        if close {
+            self.op("h");
+        }
+        if let Some(color) = fill {
+            self.set_fill(color);
+        }
+        if let Some(color) = stroke {
+            self.set_stroke(color);
+            self.op(&format!("{} w", pdf_num(line_width)));
+        }
+        self.paint(fill.is_some(), stroke.is_some());
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn round_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        fill: Option<&str>,
+        stroke: Option<&str>,
+        line_width: f32,
+    ) {
+        let r = radius.min(w * 0.5).min(h * 0.5).max(0.0);
+        let yb = self.y(y + h);
+        if r < 0.01 {
+            self.op(&format!(
+                "{} {} {} {} re",
+                pdf_num(x),
+                pdf_num(yb),
+                pdf_num(w),
+                pdf_num(h)
+            ));
+        } else {
+            let k = 0.552_284_8 * r;
+            let (x0, x1, y0, y1) = (x, x + w, yb, yb + h);
+            let n = |v: f32| pdf_num(v);
+            self.op(&format!("{} {} m", n(x0 + r), n(y0)));
+            self.op(&format!("{} {} l", n(x1 - r), n(y0)));
+            self.op(&format!(
+                "{} {} {} {} {} {} c",
+                n(x1 - r + k),
+                n(y0),
+                n(x1),
+                n(y0 + r - k),
+                n(x1),
+                n(y0 + r)
+            ));
+            self.op(&format!("{} {} l", n(x1), n(y1 - r)));
+            self.op(&format!(
+                "{} {} {} {} {} {} c",
+                n(x1),
+                n(y1 - r + k),
+                n(x1 - r + k),
+                n(y1),
+                n(x1 - r),
+                n(y1)
+            ));
+            self.op(&format!("{} {} l", n(x0 + r), n(y1)));
+            self.op(&format!(
+                "{} {} {} {} {} {} c",
+                n(x0 + r - k),
+                n(y1),
+                n(x0),
+                n(y1 - r + k),
+                n(x0),
+                n(y1 - r)
+            ));
+            self.op(&format!("{} {} l", n(x0), n(y0 + r)));
+            self.op(&format!(
+                "{} {} {} {} {} {} c",
+                n(x0),
+                n(y0 + r - k),
+                n(x0 + r - k),
+                n(y0),
+                n(x0 + r),
+                n(y0)
+            ));
+        }
+        self.prepare_paint(fill, stroke, line_width, r >= 0.01);
+    }
+
+    fn circle(
+        &mut self,
+        cx: f32,
+        cy_top: f32,
+        radius: f32,
+        fill: Option<&str>,
+        stroke: Option<&str>,
+        line_width: f32,
+    ) {
+        let cy = self.y(cy_top);
+        let k = 0.552_284_8 * radius;
+        let n = |v: f32| pdf_num(v);
+        self.op(&format!("{} {} m", n(cx + radius), n(cy)));
+        self.op(&format!(
+            "{} {} {} {} {} {} c",
+            n(cx + radius),
+            n(cy + k),
+            n(cx + k),
+            n(cy + radius),
+            n(cx),
+            n(cy + radius)
+        ));
+        self.op(&format!(
+            "{} {} {} {} {} {} c",
+            n(cx - k),
+            n(cy + radius),
+            n(cx - radius),
+            n(cy + k),
+            n(cx - radius),
+            n(cy)
+        ));
+        self.op(&format!(
+            "{} {} {} {} {} {} c",
+            n(cx - radius),
+            n(cy - k),
+            n(cx - k),
+            n(cy - radius),
+            n(cx),
+            n(cy - radius)
+        ));
+        self.op(&format!(
+            "{} {} {} {} {} {} c",
+            n(cx + k),
+            n(cy - radius),
+            n(cx + radius),
+            n(cy - k),
+            n(cx + radius),
+            n(cy)
+        ));
+        self.prepare_paint(fill, stroke, line_width, true);
+    }
+
+    fn polyline(&mut self, pts: &[(f32, f32)], stroke: &str, line_width: f32) {
+        let Some((&(x0, y0), rest)) = pts.split_first() else {
+            return;
+        };
+        let y0 = self.y(y0);
+        self.op(&format!("{} {} m", pdf_num(x0), pdf_num(y0)));
+        for &(x, y) in rest {
+            let y = self.y(y);
+            self.op(&format!("{} {} l", pdf_num(x), pdf_num(y)));
+        }
+        self.set_stroke(stroke);
+        self.op(&format!("{} w S", pdf_num(line_width)));
+    }
+
+    fn polygon(
+        &mut self,
+        pts: &[(f32, f32)],
+        fill: Option<&str>,
+        stroke: Option<&str>,
+        line_width: f32,
+    ) {
+        let Some((&(x0, y0), rest)) = pts.split_first() else {
+            return;
+        };
+        let y0 = self.y(y0);
+        self.op(&format!("{} {} m", pdf_num(x0), pdf_num(y0)));
+        for &(x, y) in rest {
+            let y = self.y(y);
+            self.op(&format!("{} {} l", pdf_num(x), pdf_num(y)));
+        }
+        self.prepare_paint(fill, stroke, line_width, true);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text(
+        &mut self,
+        x: f32,
+        baseline_top: f32,
+        value: &str,
+        size: f32,
+        color: &str,
+        bold: bool,
+        center: bool,
+    ) {
+        let encoded = pdf_winansi(value);
+        if encoded.is_empty() {
+            return;
+        }
+        let width = pdf_text_width(value, size, bold);
+        let x0 = if center { x - width * 0.5 } else { x };
+        let y = self.y(baseline_top);
+        self.set_fill(color);
+        let mut cmd = format!(
+            "BT /F{} {} Tf 1 0 0 1 {} {} Tm (",
+            if bold { 2 } else { 1 },
+            pdf_num(size),
+            pdf_num(x0),
+            pdf_num(y)
+        )
+        .into_bytes();
+        for b in encoded {
+            if matches!(b, b'\\' | b'(' | b')') {
+                cmd.push(b'\\');
+            }
+            cmd.push(b);
+        }
+        cmd.extend_from_slice(b") Tj ET\n");
+        self.ops.extend_from_slice(&cmd);
+    }
+
+    fn rotated_lane_text(&mut self, cx: f32, cy_top: f32, value: &str, size: f32, color: &str) {
+        let encoded = pdf_winansi(value);
+        if encoded.is_empty() {
+            return;
+        }
+        let width = pdf_text_width(value, size, true);
+        let x = cx + size * 0.35;
+        let y = self.y(cy_top) - width * 0.5;
+        self.set_fill(color);
+        let mut cmd = format!(
+            "BT /F2 {} Tf 0 1 -1 0 {} {} Tm (",
+            pdf_num(size),
+            pdf_num(x),
+            pdf_num(y)
+        )
+        .into_bytes();
+        for b in encoded {
+            if matches!(b, b'\\' | b'(' | b')') {
+                cmd.push(b'\\');
+            }
+            cmd.push(b);
+        }
+        cmd.extend_from_slice(b") Tj ET\n");
+        self.ops.extend_from_slice(&cmd);
+    }
+
+    fn finish(self) -> Vec<u8> {
+        let objects: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>",
+                pdf_num(self.width),
+                pdf_num(self.height)
+            )
+            .into_bytes(),
+            {
+                let mut stream =
+                    format!("<< /Length {} >>\nstream\n", self.ops.len()).into_bytes();
+                stream.extend_from_slice(&self.ops);
+                stream.extend_from_slice(b"\nendstream");
+                stream
+            },
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_vec(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+                .to_vec(),
+            b"<< /Producer (GutoFlow Modeler) /Creator (GutoFlow Modeler) >>".to_vec(),
+        ];
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+        let mut offsets = Vec::with_capacity(objects.len());
+        for (i, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            out.extend_from_slice(object);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+        out.extend_from_slice(b"0000000000 65535 f \n");
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R /Info 7 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+}
+
+/// Exports a one-page vector PDF with the same drawing as the SVG export.
+pub fn export_pdf(path: &Path, d: &Diagram) -> Result<(), String> {
+    let b = d.bounds();
+    let pad = 48.0;
+    let width = (b.width() + pad * 2.0).max(1.0);
+    let height = (b.height() + pad * 2.0).max(1.0);
+    let ox = -b.left() + pad;
+    let oy = -b.top() + pad;
+
+    let mut page = PdfPage::new(width, height);
+    page.op("1 J 1 j");
+    page.round_rect(0.0, 0.0, width, height, 0.0, Some("#ffffff"), None, 0.0);
+    // Work in the diagram's top-left coordinates translated by the padding.
+    page.op(&format!("q 1 0 0 1 {} {} cm", pdf_num(ox), pdf_num(-oy)));
+
+    for (i, lane) in d.lanes.iter().enumerate() {
+        let fill = if i % 2 == 0 { "#f8fafc" } else { "#f1f5f9" };
+        page.round_rect(
+            0.0,
+            lane.y,
+            LANE_WIDTH,
+            lane.h,
+            0.0,
+            Some(fill),
+            Some("#cbd5e1"),
+            1.0,
+        );
+        page.round_rect(
+            0.0,
+            lane.y,
+            34.0,
+            lane.h,
+            0.0,
+            Some("#e2e8f0"),
+            Some("#cbd5e1"),
+            1.0,
+        );
+        page.rotated_lane_text(17.0, lane.y + lane.h * 0.5, &lane.name, 12.0, "#334155");
+    }
+
+    for f in &d.flows {
+        let pts = d.flow_points(f);
+        if pts.len() < 2 {
+            continue;
+        }
+        let points: Vec<(f32, f32)> = pts.iter().map(|p| (p.x, p.y)).collect();
+        page.polyline(&points, "#475569", 1.6);
+        let end = pts[pts.len() - 1];
+        let prev = pts[pts.len() - 2];
+        let delta = end - prev;
+        if delta.length() > 0.5 {
+            let dir = delta.normalized();
+            let perp = egui::vec2(-dir.y, dir.x);
+            let tip = end + dir * 0.7;
+            let back = end - dir * 6.3;
+            page.polygon(
+                &[
+                    (tip.x, tip.y),
+                    (back.x + perp.x * 3.5, back.y + perp.y * 3.5),
+                    (back.x - perp.x * 3.5, back.y - perp.y * 3.5),
+                ],
+                Some("#475569"),
+                None,
+                0.0,
+            );
+        }
+        if !f.label.trim().is_empty() {
+            let mid = flow_label_pos(&pts);
+            let chip_w = (f.label.chars().count() as f32 * 7.0 + 16.0).max(34.0);
+            page.round_rect(
+                mid.x - chip_w * 0.5,
+                mid.y - 10.0,
+                chip_w,
+                20.0,
+                5.0,
+                Some("#ffffff"),
+                Some("#e2e8f0"),
+                1.0,
+            );
+            page.text(
+                mid.x,
+                mid.y + 11.0 * 0.35,
+                &f.label,
+                11.0,
+                "#334155",
+                false,
+                true,
+            );
+        }
+    }
+
+    for n in &d.nodes {
+        let cx = n.x + n.w * 0.5;
+        let cy = n.y + n.h * 0.5;
+        match n.kind {
+            NodeKind::TextNote => {
+                page.polyline(
+                    &[
+                        (n.x + 6.0, n.y + 4.0),
+                        (n.x, n.y + 4.0),
+                        (n.x, n.y + n.h - 4.0),
+                        (n.x + 6.0, n.y + n.h - 4.0),
+                    ],
+                    "#94a3b8",
+                    2.0,
+                );
+                let lines = wrap_lines(&n.name, n.w - 16.0, 12.0);
+                for (i, line) in lines.iter().enumerate().take(5) {
+                    page.text(
+                        n.x + 14.0,
+                        n.y + 18.0 + i as f32 * 16.0,
+                        line,
+                        12.0,
+                        "#475569",
+                        false,
+                        false,
+                    );
+                }
+            }
+            k if k.is_event() => {
+                let r = n.w.min(n.h) * 0.5;
+                let stroke = if k == NodeKind::EndEvent { 3.0 } else { 1.6 };
+                let color = match k {
+                    NodeKind::StartEvent => "#16a34a",
+                    NodeKind::EndEvent => "#dc2626",
+                    _ => "#d97706",
+                };
+                page.circle(cx, cy, r - 1.0, Some("#ffffff"), Some(color), stroke);
+                if k == NodeKind::IntermediateEvent {
+                    page.circle(cx, cy, r - 5.0, None, Some(color), 1.4);
+                }
+                if !n.name.trim().is_empty() {
+                    page.text(cx, n.y + n.h + 15.0, &n.name, 11.0, "#334155", false, true);
+                }
+            }
+            k if k.is_gateway() => {
+                let r = n.w.min(n.h) * 0.5 - 1.0;
+                page.polygon(
+                    &[(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
+                    Some("#fffbeb"),
+                    Some("#d97706"),
+                    1.6,
+                );
+                match k {
+                    NodeKind::ExclusiveGateway => {
+                        let q = r * 0.4;
+                        page.polyline(&[(cx - q, cy - q), (cx + q, cy + q)], "#b45309", 2.0);
+                        page.polyline(&[(cx - q, cy + q), (cx + q, cy - q)], "#b45309", 2.0);
+                    }
+                    NodeKind::ParallelGateway => {
+                        let q = r * 0.45;
+                        page.polyline(&[(cx - q, cy), (cx + q, cy)], "#b45309", 2.0);
+                        page.polyline(&[(cx, cy - q), (cx, cy + q)], "#b45309", 2.0);
+                    }
+                    _ => {
+                        page.circle(cx, cy, r * 0.42, None, Some("#b45309"), 2.0);
+                    }
+                }
+                if !n.name.trim().is_empty() {
+                    let lines = wrap_lines(&n.name, 170.0, 11.0);
+                    for (i, line) in lines.iter().enumerate().take(2) {
+                        page.text(
+                            cx,
+                            n.y + n.h + 15.0 + i as f32 * 13.0,
+                            line,
+                            11.0,
+                            "#334155",
+                            false,
+                            true,
+                        );
+                    }
+                }
+            }
+            _ => {
+                page.round_rect(
+                    n.x,
+                    n.y,
+                    n.w,
+                    n.h,
+                    7.0,
+                    Some("#ffffff"),
+                    Some("#94a3b8"),
+                    1.4,
+                );
+                page.round_rect(
+                    n.x,
+                    n.y + 8.0,
+                    4.0,
+                    (n.h - 16.0).max(0.0),
+                    2.0,
+                    Some("#64748b"),
+                    None,
+                    0.0,
+                );
+                let lines = wrap_lines(&n.name, n.w - 26.0, 13.0);
+                let line_h = 17.0;
+                let start_y = cy - (lines.len() as f32 - 1.0) * line_h * 0.5 + 4.0;
+                for (i, line) in lines.iter().enumerate().take(3) {
+                    page.text(
+                        cx,
+                        start_y + i as f32 * line_h,
+                        line,
+                        13.0,
+                        "#1e293b",
+                        false,
+                        true,
+                    );
+                }
+            }
+        }
+    }
+    page.op("Q");
+    write_atomic(path, &page.finish())
+}
+
 fn data_base() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
@@ -797,6 +1503,11 @@ pub fn legacy_appdata_dir() -> PathBuf {
 }
 
 pub fn autosave_path() -> PathBuf {
+    appdata_dir().join("autosave.bpm")
+}
+
+/// Autosave gravado pela versão 0.2; consultado apenas para recuperação.
+pub fn previous_autosave_path() -> PathBuf {
     appdata_dir().join("autosave.gflow")
 }
 
@@ -897,13 +1608,18 @@ fn load_autosave_from(candidates: &[PathBuf]) -> Option<(PathBuf, Project)> {
 }
 
 pub fn load_autosave() -> Option<(PathBuf, Project)> {
-    load_autosave_from(&[autosave_path(), legacy_autosave_path()])
+    load_autosave_from(&[
+        autosave_path(),
+        previous_autosave_path(),
+        legacy_autosave_path(),
+    ])
 }
 
 /// Remove as cópias de recuperação (inclusive a da versão anterior) quando
 /// todos os diagramas abertos já foram salvos.
 pub fn clear_autosave() {
     let _ = fs::remove_file(autosave_path());
+    let _ = fs::remove_file(previous_autosave_path());
     let _ = fs::remove_file(legacy_autosave_path());
 }
 
@@ -938,7 +1654,7 @@ mod tests {
     #[test]
     fn project_roundtrip_preserves_everything() {
         let dir = temp_dir("project");
-        let path = dir.join("compra.gflow");
+        let path = dir.join("compra.bpm");
         let mut d = crate::model::sample();
         let adjusted = d.flows[0].id;
         if let Some(flow) = d.flow_mut(adjusted) {
@@ -991,12 +1707,27 @@ mod tests {
         assert_eq!(back.flow_points(&back.flows[0]), d.flow_points(&d.flows[0]));
         // Saving again keeps a .bak of the previous file.
         save_project(&path, &back).unwrap();
-        assert!(dir.join("compra.gflow.bak").exists());
+        assert!(dir.join("compra.bpm.bak").exists());
         // open_any accepts the extension and the generic fallback.
         assert_eq!(open_any(&path).unwrap().nodes.len(), d.nodes.len());
         let generic = dir.join("sem_extensao");
         fs::copy(&path, &generic).unwrap();
         assert_eq!(open_any(&generic).unwrap().nodes.len(), d.nodes.len());
+
+        // .gflow is still exported as the same readable project and reopens.
+        let exported = dir.join("compra-exportada.gflow");
+        save_project(&exported, &d).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&exported).unwrap()).unwrap();
+        assert_eq!(raw["format"], PROJECT_FORMAT);
+        let reopened = open_any(&exported).unwrap();
+        assert_eq!(reopened.nodes.len(), d.nodes.len());
+        assert_eq!(reopened.flows.len(), d.flows.len());
+        assert_eq!(PROJECT_EXT, "bpm");
+        assert_eq!(
+            autosave_path().extension().and_then(|e| e.to_str()),
+            Some("bpm")
+        );
     }
 
     #[test]
@@ -1033,13 +1764,21 @@ mod tests {
         assert!(open_any(&foreign).is_err());
 
         // Recovery looks in the new folder first, then falls back to the old one.
-        let new_auto = dir.join("autosave.gflow");
+        let new_auto = dir.join("autosave.bpm");
+        let gflow_auto = dir.join("autosave.gflow");
         let old_auto = dir.join("autosave.fluxo");
         fs::write(&old_auto, serde_json::to_string(&json).unwrap()).unwrap();
-        let (found, project) = load_autosave_from(&[new_auto.clone(), old_auto.clone()]).unwrap();
+        let (found, project) =
+            load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
         assert_eq!(found, old_auto);
         assert_eq!(project.format, LEGACY_PROJECT_FORMAT);
         assert_eq!(project.diagram.name, d.name);
+
+        // An autosave from 0.2 (.gflow) takes precedence over the 0.1 fallback.
+        fs::write(&gflow_auto, serde_json::to_string(&json).unwrap()).unwrap();
+        let (found, _) =
+            load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
+        assert_eq!(found, gflow_auto);
 
         let newer = serde_json::json!({
             "format": PROJECT_FORMAT,
@@ -1048,14 +1787,16 @@ mod tests {
             "diagram": &d,
         });
         fs::write(&new_auto, serde_json::to_string(&newer).unwrap()).unwrap();
-        let (found, project) = load_autosave_from(&[new_auto.clone(), old_auto.clone()]).unwrap();
+        let (found, project) =
+            load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
         assert_eq!(found, new_auto);
         assert_eq!(project.format, PROJECT_FORMAT);
 
         // A corrupt autosave is skipped in favour of the next candidate.
         fs::write(&new_auto, "lixo").unwrap();
-        let (found, _) = load_autosave_from(&[new_auto, old_auto.clone()]).unwrap();
-        assert_eq!(found, old_auto);
+        let (found, _) =
+            load_autosave_from(&[new_auto, gflow_auto.clone(), old_auto.clone()]).unwrap();
+        assert_eq!(found, gflow_auto);
 
         // Preferences saved by the previous version load with the same meaning.
         let cfg_path = dir.join("config.json");
@@ -1167,6 +1908,7 @@ mod tests {
         assert!(svg.contains("Solicitar compra"));
         assert!(svg.contains("<marker"));
         assert!(svg.contains("font-family"));
+        assert!(svg.contains("Valor &gt; 5 mil?"));
 
         let csv_path = dir.join("compra.csv");
         export_csv(&csv_path, &d).unwrap();
@@ -1209,6 +1951,70 @@ mod tests {
         let wrong = dir.join("outro.json");
         fs::write(&wrong, "{\"format\":\"x\",\"version\":1,\"diagram\":{}}").unwrap();
         assert!(open_any(&wrong).is_err());
+    }
+
+    #[test]
+    fn jpg_and_pdf_exports_are_valid_files() {
+        let dir = temp_dir("image-document");
+        let image = egui::ColorImage::new([32, 24], egui::Color32::from_rgb(40, 120, 200));
+        let jpg_path = dir.join("compra.jpg");
+        save_jpg(&jpg_path, &image).unwrap();
+        let jpg = fs::read(&jpg_path).unwrap();
+        assert!(jpg.starts_with(&[0xFF, 0xD8]));
+        assert!(jpg.ends_with(&[0xFF, 0xD9]));
+        let decoded = image::load_from_memory_with_format(&jpg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (32, 24));
+        let pixel = decoded.to_rgb8().get_pixel(16, 12).0;
+        assert!((pixel[0] as i16 - 40).abs() < 12, "{pixel:?}");
+        assert!((pixel[1] as i16 - 120).abs() < 12, "{pixel:?}");
+        assert!((pixel[2] as i16 - 200).abs() < 12, "{pixel:?}");
+
+        // Transparent pixels become white instead of turning black in JPEG.
+        let clear = egui::ColorImage::new([8, 8], egui::Color32::TRANSPARENT);
+        let clear_path = dir.join("transparente.jpg");
+        save_jpg(&clear_path, &clear).unwrap();
+        let decoded = image::load_from_memory(&fs::read(&clear_path).unwrap()).unwrap();
+        let pixel = decoded.to_rgb8().get_pixel(4, 4).0;
+        assert!(pixel.iter().all(|c| *c > 240), "{pixel:?}");
+
+        assert_eq!(
+            pdf_winansi("Ação — €"),
+            vec![b'A', 0xE7, 0xE3, 0x6F, b' ', 0x97, b' ', 0x80]
+        );
+        let d = crate::model::sample();
+        let pdf_path = dir.join("compra.pdf");
+        export_pdf(&pdf_path, &d).unwrap();
+        let pdf = fs::read(&pdf_path).unwrap();
+        assert!(pdf.starts_with(b"%PDF-1.4\n"));
+        assert!(pdf.ends_with(b"%%EOF\n"));
+        let contains = |needle: &[u8]| pdf.windows(needle.len()).any(|w| w == needle);
+        assert!(contains(b"/Type /Page "));
+        assert!(contains(b"/MediaBox [0 0 "));
+        assert!(contains(b"/BaseFont /Helvetica "));
+        assert!(contains(b"/BaseFont /Helvetica-Bold "));
+        assert!(contains(b"/Encoding /WinAnsiEncoding"));
+        assert!(contains(b"Solicitar"));
+        assert!(contains(b"Valor > 5 mil?"));
+        assert!(contains(b"Conclu"));
+        assert!(contains(b"stream\n"));
+        assert!(contains(b"endstream"));
+
+        let text = String::from_utf8_lossy(&pdf);
+        let startxref = text.rfind("startxref\n").unwrap() + "startxref\n".len();
+        let xref_end = text[startxref..].find('\n').unwrap() + startxref;
+        let xref = text[startxref..xref_end].parse::<usize>().unwrap();
+        assert!(pdf[xref..].starts_with(b"xref\n"));
+        let xref_text = String::from_utf8_lossy(&pdf[xref..]);
+        let mut lines = xref_text.lines().skip(3);
+        for object in 1..=7 {
+            let line = lines.next().unwrap();
+            let offset = line[..10].parse::<usize>().unwrap();
+            let expected = format!("{object} 0 obj\n");
+            assert!(
+                pdf[offset..].starts_with(expected.as_bytes()),
+                "objeto {object} fora do deslocamento {offset}"
+            );
+        }
     }
 
     #[test]
@@ -1259,7 +2065,7 @@ mod tests {
             node_overlap_groups_for_io(&original_pts, d.node(blocker).unwrap().rect()).is_empty()
         );
 
-        let native = dir.join("rotas.gflow");
+        let native = dir.join("rotas.bpm");
         save_project(&native, &d).unwrap();
         let back = load_project(&native).unwrap();
         let back_flow = back.flow(flow_id).unwrap();

@@ -8,6 +8,19 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Projeto nativo `.bpm`:** arquivos criados e modificados pelo GutoFlow Modeler agora
+  usam a extensão `.bpm` (continua sendo o projeto JSON legível `gutoflow-modeler`), com
+  cópia de segurança `.bpm.bak` e autosave `autosave.bpm`. Projetos `.gflow` da versão
+  0.2 e `.fluxo` da 0.1 continuam abrindo, e o autosave antigo é consultado se o novo
+  não existir.
+- **Exportar em `.gflow`:** o projeto continua podendo ser exportado como cópia editável
+  `.gflow` pelo menu **Exportar**, além de BPMN 2.0.
+- **Exportar em JPG:** imagem limpa do diagrama em `.jpg`, em fundo claro, pelo menu
+  **Exportar** e pela opção de linha de comando `--export-jpg`.
+- **Exportar em PDF:** documento vetorial de uma página com raias, setas, rótulos,
+  eventos, decisões e atividades, pronto para imprimir, pelo menu **Exportar** e pela
+  opção `--export-pdf`. Usa as fontes padrão Helvetica/WinAnsi (sem dependência nova) e
+  preserva acentos do português.
 - **Tema claro e escuro:** botão **Tema claro** / **Tema escuro** sempre visível na barra
   superior, com ícone de sol ou lua, e atalho **Ctrl+Shift+L**. A troca atualiza toda a
   interface — barras, painéis, menus, janelas, avisos, quadro, minimapa e seleção — sem
@@ -66,6 +79,7 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Os nomes das decisões (gateways) agora aparecem também nas exportações SVG e PDF.
 - A **Precisão** agora pode ser desligada de fato: com o botão desativado, nenhum **!**
   aparece e as novas setas usam a rota automática; com ele ativado, rotas antigas que
   cruzam elementos ou outras setas também são recalculadas.
