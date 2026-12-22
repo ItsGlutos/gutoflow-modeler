@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod backdrop;
 mod canvas;
 mod io;
 mod model;
 mod overlays;
 mod panels;
 mod props;
+mod routing;
 #[cfg(test)]
 mod tests;
 mod ui;

@@ -2,6 +2,7 @@
 //! Reading, writing and exporting diagrams.
 
 use crate::model::{Diagram, Flow, Lane, Node, NodeKind, LANE_WIDTH};
+use crate::routing;
 use eframe::egui;
 use eframe::egui::{pos2, Pos2};
 use serde::{Deserialize, Serialize};
@@ -427,6 +428,30 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
             .map(|l| l.id);
     }
 
+    // Diagram-interchange waypoints let routed arrows survive a BPMN roundtrip.
+    let mut edge_points: std::collections::HashMap<String, Vec<Pos2>> =
+        std::collections::HashMap::new();
+    for edge in doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "BPMNEdge")
+    {
+        let Some(element) = edge.attribute("bpmnElement") else {
+            continue;
+        };
+        let points: Vec<Pos2> = edge
+            .children()
+            .filter(|c| c.tag_name().name() == "waypoint")
+            .filter_map(|wp| {
+                let x = wp.attribute("x")?.parse::<f32>().ok()?;
+                let y = wp.attribute("y")?.parse::<f32>().ok()?;
+                Some(pos2(x, y))
+            })
+            .collect();
+        if points.len() >= 2 {
+            edge_points.insert(element.to_string(), points);
+        }
+    }
+
     for f in doc
         .descendants()
         .filter(|n| n.tag_name().name() == "sequenceFlow")
@@ -438,12 +463,16 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
             continue;
         };
         let id = d.alloc_id();
-        d.flows.push(Flow {
-            id,
-            from: a,
-            to: b,
-            label: f.attribute("name").unwrap_or("").to_string(),
-        });
+        let xml_id = f.attribute("id").unwrap_or("");
+        let mut flow = Flow::new(id, a, b, f.attribute("name").unwrap_or(""));
+        if let Some(points) = edge_points.get(xml_id) {
+            if let (Some(ar), Some(br)) = (d.node(a).map(|n| n.rect()), d.node(b).map(|n| n.rect()))
+            {
+                let simplified = routing::simplify(points);
+                routing::assign_route(&mut flow, &simplified, ar, br);
+            }
+        }
+        d.flows.push(flow);
     }
 
     Ok(d)
@@ -792,6 +821,8 @@ pub struct Config {
     pub grid: bool,
     #[serde(default = "default_true")]
     pub snap: bool,
+    #[serde(default)]
+    pub precision: bool,
 }
 
 impl Default for Config {
@@ -801,6 +832,7 @@ impl Default for Config {
             autosave: true,
             grid: true,
             snap: true,
+            precision: false,
         }
     }
 }
@@ -901,7 +933,16 @@ mod tests {
     fn project_roundtrip_preserves_everything() {
         let dir = temp_dir("project");
         let path = dir.join("compra.gflow");
-        let d = crate::model::sample();
+        let mut d = crate::model::sample();
+        let adjusted = d.flows[0].id;
+        if let Some(flow) = d.flow_mut(adjusted) {
+            flow.from_port = Some(crate::model::Port::Right);
+            flow.to_port = Some(crate::model::Port::Bottom);
+            flow.waypoints = vec![
+                crate::model::RoutePoint { x: 140.0, y: 130.0 },
+                crate::model::RoutePoint { x: 154.0, y: 130.0 },
+            ];
+        }
         save_project(&path, &d).unwrap();
         // The saved file is identified as a GutoFlow project.
         let raw: serde_json::Value =
@@ -920,10 +961,28 @@ mod tests {
         }
         for (a, b) in back.flows.iter().zip(d.flows.iter()) {
             assert_eq!(
-                (a.id, a.from, a.to, &a.label),
-                (b.id, b.from, b.to, &b.label)
+                (
+                    a.id,
+                    a.from,
+                    a.to,
+                    &a.label,
+                    a.from_port,
+                    a.to_port,
+                    &a.waypoints
+                ),
+                (
+                    b.id,
+                    b.from,
+                    b.to,
+                    &b.label,
+                    b.from_port,
+                    b.to_port,
+                    &b.waypoints
+                )
             );
         }
+        assert!(back.flows[0].is_custom_route());
+        assert_eq!(back.flow_points(&back.flows[0]), d.flow_points(&d.flows[0]));
         // Saving again keeps a .bak of the previous file.
         save_project(&path, &back).unwrap();
         assert!(dir.join("compra.gflow.bak").exists());
@@ -952,6 +1011,10 @@ mod tests {
         assert_eq!(back.name, d.name);
         assert_eq!(back.nodes.len(), d.nodes.len());
         assert_eq!(back.flows.len(), d.flows.len());
+        assert!(
+            back.flows.iter().all(|f| !f.is_custom_route()),
+            "old files without route fields open with automatic routes"
+        );
         assert_eq!(load_project(&legacy).unwrap().lanes.len(), d.lanes.len());
 
         // Unknown formats are still rejected.
@@ -1000,6 +1063,9 @@ mod tests {
         assert!(!cfg.autosave);
         assert!(!cfg.grid);
         assert!(cfg.snap);
+        assert!(!cfg.precision, "old config defaults Precision to off");
+        fs::write(&cfg_path, r#"{"precision":true}"#).unwrap();
+        assert!(read_config_file(&cfg_path).unwrap().precision);
         fs::write(&cfg_path, "não é json").unwrap();
         assert!(read_config_file(&cfg_path).is_none());
     }
@@ -1154,5 +1220,65 @@ mod tests {
             "{:?}",
             clean.iter().map(|i| &i.text).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn adjusted_routes_roundtrip_through_gflow_and_bpmn_di() {
+        let dir = temp_dir("routes");
+        let mut d = Diagram::new("Rotas ajustadas");
+        d.add_lane();
+        let a = d.add_node(NodeKind::Task, "A", 40.0, 200.0);
+        let blocker = d.add_node(NodeKind::Task, "Bloqueio", 300.0, 185.0);
+        let b = d.add_node(NodeKind::Task, "B", 650.0, 200.0);
+        let flow_id = d.add_flow(a, b, "").unwrap();
+        let plan = d.precision_route(a, b, None).unwrap();
+        if let Some(flow) = d.flow_mut(flow_id) {
+            flow.set_route(&plan);
+        }
+        let original_pts = d.flow_points(d.flow(flow_id).unwrap());
+        assert!(
+            original_pts.len() >= 4,
+            "blocker forces a detour: {original_pts:?}"
+        );
+        assert!(
+            node_overlap_groups_for_io(&original_pts, d.node(blocker).unwrap().rect()).is_empty()
+        );
+
+        let native = dir.join("rotas.gflow");
+        save_project(&native, &d).unwrap();
+        let back = load_project(&native).unwrap();
+        let back_flow = back.flow(flow_id).unwrap();
+        assert_eq!(back_flow.waypoints, d.flow(flow_id).unwrap().waypoints);
+        assert_eq!(back_flow.from_port, d.flow(flow_id).unwrap().from_port);
+        assert_eq!(back_flow.to_port, d.flow(flow_id).unwrap().to_port);
+        assert_eq!(back.flow_points(back_flow), original_pts);
+
+        let bpmn = dir.join("rotas.bpmn");
+        export_bpmn(&bpmn, &d).unwrap();
+        let imported = import_bpmn(&bpmn).unwrap();
+        let imported_flow = imported
+            .flows
+            .iter()
+            .find(|f| {
+                imported.node(f.from).map(|n| n.name.as_str()) == Some("A")
+                    && imported.node(f.to).map(|n| n.name.as_str()) == Some("B")
+            })
+            .expect("imported sequence flow");
+        assert!(
+            imported_flow.is_custom_route(),
+            "BPMN DI waypoints should restore the adjusted route"
+        );
+        let imported_pts = imported.flow_points(imported_flow);
+        assert_eq!(imported_pts.len(), original_pts.len());
+        for (a, b) in imported_pts.iter().zip(original_pts.iter()) {
+            assert!(
+                (*a - *b).length() < 0.25,
+                "DI route moved: {imported_pts:?} vs {original_pts:?}"
+            );
+        }
+    }
+
+    fn node_overlap_groups_for_io(pts: &[Pos2], rect: egui::Rect) -> Vec<(Pos2, Pos2)> {
+        routing::node_overlap_groups(pts, rect)
     }
 }

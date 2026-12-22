@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 //! The diagram canvas: view transform, input handling and all painting.
 
-use crate::app::App;
+use crate::app::{App, ToastKind};
 use crate::io;
 use crate::model::*;
+use crate::routing::{self, Overlap};
 use crate::ui::*;
 use eframe::egui::epaint::TextShape;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect,
     Sense, Shape, Stroke, Ui, Vec2,
 };
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 pub const GRID: f32 = 20.0;
 pub const SNAP: f32 = 10.0;
@@ -97,6 +98,15 @@ pub enum DragState {
         from: Id,
         cursor: Pos2,
     },
+    FlowSegment {
+        flow_id: Id,
+        segment: usize,
+        start_world: Pos2,
+        original: Vec<Pos2>,
+        horizontal: bool,
+        snapshot: Diagram,
+        moved: bool,
+    },
     Pan,
 }
 
@@ -147,17 +157,17 @@ fn port_hit(view: View, canvas: Rect, node_rect: Rect, pointer: Pos2) -> bool {
     false
 }
 
-fn hit_flow(paths: &[(Id, Vec<Pos2>, String)], p: Pos2, tolerance: f32) -> Option<Id> {
-    let mut best: Option<(Id, f32)> = None;
+fn hit_flow(paths: &[(Id, Vec<Pos2>, String)], p: Pos2, tolerance: f32) -> Option<(Id, usize)> {
+    let mut best: Option<(Id, usize, f32)> = None;
     for (id, pts, _) in paths {
-        for w in pts.windows(2) {
+        for (index, w) in pts.windows(2).enumerate() {
             let d = dist_to_segment(p, w[0], w[1]);
-            if d < tolerance && best.map(|(_, bd)| d < bd).unwrap_or(true) {
-                best = Some((*id, d));
+            if d < tolerance && best.map(|(_, _, bd)| d < bd).unwrap_or(true) {
+                best = Some((*id, index, d));
             }
         }
     }
-    best.map(|(id, _)| id)
+    best.map(|(id, index, _)| (id, index))
 }
 
 fn dist_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -320,6 +330,48 @@ fn arrow_head(p: &Painter, pts: &[Pos2], color: Color32, zoom: f32) {
         color,
         Stroke::NONE,
     ));
+}
+
+fn draw_overlap_markers(painter: &Painter, rect: Rect, view: View, overlaps: &[Overlap]) {
+    let mut placed: Vec<Pos2> = Vec::new();
+    for overlap in overlaps {
+        let collision = view.to_screen(rect, overlap.at);
+        if !rect.expand(26.0).contains(collision) {
+            continue;
+        }
+        let mut badge = collision + vec2(32.0, -14.0);
+        badge.x = badge.x.clamp(rect.left() + 14.0, rect.right() - 14.0);
+        badge.y = badge.y.clamp(rect.top() + 14.0, rect.bottom() - 14.0);
+        let mut guard = 0;
+        while placed.iter().any(|p| (*p - badge).length() < 19.0) && guard < 12 {
+            badge.x += 20.0;
+            if badge.x > rect.right() - 14.0 {
+                badge.x = rect.left() + 14.0;
+                badge.y += 20.0;
+            }
+            guard += 1;
+        }
+        placed.push(badge);
+
+        // A short leader keeps the badge "right next to" the actual overlap,
+        // even when several marks share the same area.
+        painter.line_segment(
+            [collision, badge],
+            Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(235, 96, 96, 150)),
+        );
+        painter.circle_filled(badge + vec2(0.0, 1.6), 11.0, Color32::from_black_alpha(85));
+        painter.circle_filled(badge, 10.5, Color32::from_rgb(218, 52, 60));
+        painter.circle_stroke(
+            badge,
+            10.5,
+            Stroke::new(1.4_f32, Color32::from_rgb(255, 166, 166)),
+        );
+        painter.line_segment(
+            [badge + vec2(0.0, -5.0), badge + vec2(0.0, 1.0)],
+            Stroke::new(2.6_f32, Color32::WHITE),
+        );
+        painter.circle_filled(badge + vec2(0.0, 4.6), 1.55, Color32::WHITE);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -678,9 +730,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
     app.hover_node = hover_node;
+    let hover_flow = if hovered
+        && hover_node.is_none()
+        && hover_port.is_none()
+        && matches!(app.tool, Tool::Select)
+    {
+        world.and_then(|w| hit_flow(&paths, w, 8.0 / view.zoom))
+    } else {
+        None
+    };
 
     // Cursor feedback.
-    if hovered {
+    if let Some(DragState::FlowSegment { horizontal, .. }) = &app.drag {
+        ui.ctx().set_cursor_icon(if *horizontal {
+            CursorIcon::ResizeVertical
+        } else {
+            CursorIcon::ResizeHorizontal
+        });
+    } else if hovered {
         if space {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         } else if hover_port.is_some() {
@@ -691,6 +758,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         } else if hover_node.is_some() {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        } else if let Some((fid, segment)) = hover_flow {
+            if app.selected_flow == Some(fid) {
+                let horizontal = paths
+                    .iter()
+                    .find(|(id, _, _)| *id == fid)
+                    .and_then(|(_, pts, _)| pts.get(segment).zip(pts.get(segment + 1)))
+                    .map(|(a, b)| (b.y - a.y).abs() <= (b.x - a.x).abs())
+                    .unwrap_or(true);
+                ui.ctx().set_cursor_icon(if horizontal {
+                    CursorIcon::ResizeVertical
+                } else {
+                    CursorIcon::ResizeHorizontal
+                });
+            } else {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
         }
     }
 
@@ -726,6 +809,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if hovered && ptr.button_pressed(egui::PointerButton::Primary) {
         if space {
             app.drag = Some(DragState::Pan);
+        } else {
+            app.quick_next = None;
+            app.quick_next_rect = egui::Rect::NOTHING;
+        }
+        if space {
+            // Panning keeps the contextual popup untouched.
         } else if let Some(from) = hover_port {
             if let Some(w) = world {
                 app.drag = Some(DragState::Connect { from, cursor: w });
@@ -762,6 +851,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
             app.selected_flow = None;
             if app.selection.contains(&id) {
+                app.quick_next = Some(crate::app::QuickNextState {
+                    source: id,
+                    just_opened: true,
+                });
                 let snapshot = app.docs[idx].diagram.clone();
                 let orig: Vec<(Id, Pos2)> = app
                     .selection
@@ -783,10 +876,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
             }
         } else if let Some(w) = world {
-            if let Some(fid) = hit_flow(&paths, w, 7.0 / view.zoom) {
+            if let Some((fid, segment)) = hit_flow(&paths, w, 8.0 / view.zoom) {
                 app.selected_flow = Some(fid);
                 app.selection.clear();
                 app.drag = None;
+                app.quick_add = None;
+                let snapshot = app.docs[idx].diagram.clone();
+                let materialized = app.docs[idx]
+                    .diagram
+                    .flow(fid)
+                    .and_then(|f| routing::materialize_flow(&app.docs[idx].diagram, f));
+                if let Some((full, _, _)) = materialized {
+                    if segment + 1 < full.len() {
+                        let horizontal = (full[segment + 1].y - full[segment].y).abs()
+                            <= (full[segment + 1].x - full[segment].x).abs();
+                        app.drag = Some(DragState::FlowSegment {
+                            flow_id: fid,
+                            segment,
+                            start_world: w,
+                            original: full,
+                            horizontal,
+                            snapshot,
+                            moved: false,
+                        });
+                    }
+                }
             } else {
                 app.selection.clear();
                 app.selected_flow = None;
@@ -816,6 +930,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 // pointer actually travelled.
                 if *moved {
                     app.last_canvas_click = None;
+                    app.quick_next = None;
+                    app.quick_next_rect = egui::Rect::NOTHING;
                     let snap = app.snap;
                     for (id, o) in orig.iter() {
                         if let Some(n) = app.docs[idx].diagram.node_mut(*id) {
@@ -827,6 +943,63 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             }
                             n.x = nx;
                             n.y = ny;
+                        }
+                    }
+                    let ids: Vec<Id> = orig.iter().map(|(id, _)| *id).collect();
+                    let tolerance = 6.0 / app.view.zoom.max(0.1);
+                    let (dx, dy) =
+                        routing::magnetic_alignment(&app.docs[idx].diagram, &ids, tolerance);
+                    if dx.abs() > 0.001 || dy.abs() > 0.001 {
+                        for id in &ids {
+                            if let Some(n) = app.docs[idx].diagram.node_mut(*id) {
+                                n.x += dx;
+                                n.y += dy;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(DragState::FlowSegment {
+        flow_id,
+        segment,
+        start_world,
+        original,
+        horizontal,
+        moved,
+        ..
+    }) = &mut app.drag
+    {
+        if ptr.primary_down() {
+            if let Some(w) = world {
+                let delta = w - *start_world;
+                if delta.length() > 0.8 {
+                    *moved = true;
+                }
+                if *moved {
+                    app.last_canvas_click = None;
+                    app.quick_next = None;
+                    app.quick_next_rect = egui::Rect::NOTHING;
+                    let raw = if *horizontal {
+                        original[*segment].y + delta.y
+                    } else {
+                        original[*segment].x + delta.x
+                    };
+                    let coordinate = if app.snap {
+                        (raw / SNAP).round() * SNAP
+                    } else {
+                        raw
+                    };
+                    let new_points = routing::move_segment(original, *segment, coordinate);
+                    let endpoints = app.docs[idx].diagram.flow(*flow_id).and_then(|f| {
+                        let a = app.docs[idx].diagram.node(f.from)?.rect();
+                        let b = app.docs[idx].diagram.node(f.to)?.rect();
+                        Some((a, b))
+                    });
+                    if let Some((ar, br)) = endpoints {
+                        if let Some(flow) = app.docs[idx].diagram.flow_mut(*flow_id) {
+                            routing::assign_route(flow, &new_points, ar, br);
                         }
                     }
                 }
@@ -852,9 +1025,42 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if let Some(drag) = app.drag.take() {
             match drag {
                 DragState::Move {
-                    snapshot, moved, ..
+                    snapshot,
+                    moved,
+                    orig,
+                    ..
                 } => {
-                    if moved {
+                    let dropped_in_palette = moved
+                        && app.palette_rect.is_positive()
+                        && pos.is_some_and(|p| app.palette_rect.contains(p));
+                    if dropped_in_palette {
+                        let removed: HashSet<Id> = orig.iter().map(|(id, _)| *id).collect();
+                        let count = removed.len();
+                        let d = &mut app.docs[idx];
+                        d.diagram.nodes.retain(|n| !removed.contains(&n.id));
+                        d.diagram
+                            .flows
+                            .retain(|f| !removed.contains(&f.from) && !removed.contains(&f.to));
+                        d.undo.push(snapshot);
+                        if d.undo.len() > 100 {
+                            d.undo.remove(0);
+                        }
+                        d.redo.clear();
+                        d.dirty = true;
+                        app.selection.clear();
+                        app.selected_flow = None;
+                        app.quick_next = None;
+                        app.quick_next_rect = egui::Rect::NOTHING;
+                        app.rename = None;
+                        app.connect_from = None;
+                        app.last_undo_time = None;
+                        let message = if count == 1 {
+                            "Elemento excluído.".to_string()
+                        } else {
+                            format!("{count} elementos excluídos.")
+                        };
+                        app.toast(&message, ToastKind::Info);
+                    } else if moved {
                         let lane_ranges: Vec<(Id, f32, f32)> = app.docs[idx]
                             .diagram
                             .lanes
@@ -875,6 +1081,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         }
                         d.redo.clear();
                         d.dirty = true;
+                        app.last_undo_time = None;
+                    }
+                }
+                DragState::FlowSegment {
+                    snapshot, moved, ..
+                } => {
+                    if moved {
+                        let d = &mut app.docs[idx];
+                        d.undo.push(snapshot);
+                        if d.undo.len() > 100 {
+                            d.undo.remove(0);
+                        }
+                        d.redo.clear();
+                        d.dirty = true;
+                        app.last_undo_time = None;
                     }
                 }
                 DragState::Connect { from, .. } => {
@@ -905,6 +1126,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     }
+    app.palette_drop_active = app.palette_rect.is_positive()
+        && pos.is_some_and(|p| app.palette_rect.contains(p))
+        && matches!(&app.drag, Some(DragState::Move { moved: true, .. }));
 
     // Double click: rename an element, or open the quick-add menu on empty space.
     // egui counts any two fast clicks as a double click, even far apart, so also require
@@ -917,6 +1141,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if hovered && resp.double_clicked() && same_spot {
         if let Some(id) = hover_node {
             app.start_rename(id);
+            app.quick_next = None;
+            app.quick_next_rect = egui::Rect::NOTHING;
         } else if let (Some(w), Some(p)) = (world, pos) {
             app.quick_add = Some(QuickAddState {
                 world: w,
@@ -926,6 +1152,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             });
             app.tool = Tool::Select;
             app.connect_from = None;
+            app.quick_next = None;
+            app.quick_next_rect = egui::Rect::NOTHING;
         }
     }
     if resp.clicked() {
@@ -939,6 +1167,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.tool = Tool::Select;
         app.connect_from = None;
         app.quick_add = None;
+        app.quick_next = None;
+        app.quick_next_rect = egui::Rect::NOTHING;
     }
 
     // ---------- Painting ----------
@@ -1017,6 +1247,44 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         let selected = app.selection.contains(&n.id);
         let hovered_n = app.hover_node == Some(n.id);
         draw_node(ui, &painter, n, sr, zoom, selected, hovered_n, light, turbo);
+    }
+
+    // Adjustable route handles for the selected connection. Each dot sits on
+    // the midpoint of a straight segment; dragging it moves that whole segment.
+    if !light {
+        if let Some(selected_id) = app.selected_flow {
+            if let Some((_, pts, _)) = paths.iter().find(|(id, _, _)| *id == selected_id) {
+                let spts: Vec<Pos2> = pts.iter().map(|p| view.to_screen(rect, *p)).collect();
+                for (index, seg) in spts.windows(2).enumerate() {
+                    let mid = seg[0] + (seg[1] - seg[0]) * 0.5;
+                    if !rect.expand(12.0).contains(mid) {
+                        continue;
+                    }
+                    let hot = hover_flow == Some((selected_id, index))
+                        || matches!(
+                            &app.drag,
+                            Some(DragState::FlowSegment { flow_id, segment, .. })
+                                if *flow_id == selected_id && *segment == index
+                        );
+                    let radius = if hot { 7.0 } else { 5.3 };
+                    painter.circle_filled(mid, radius + 1.5, Color32::from_black_alpha(95));
+                    painter.circle_filled(mid, radius, Color32::from_rgb(18, 24, 34));
+                    painter.circle_stroke(
+                        mid,
+                        radius,
+                        Stroke::new(
+                            if hot { 2.4_f32 } else { 1.8_f32 },
+                            if hot { ACCENT_HOVER } else { ACCENT },
+                        ),
+                    );
+                    painter.circle_filled(
+                        mid,
+                        if hot { 3.0 } else { 2.1 },
+                        if hot { Color32::WHITE } else { ACCENT },
+                    );
+                }
+            }
+        }
     }
 
     // Selection outlines and handles.
@@ -1132,44 +1400,26 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     // Alignment guides while moving.
     if let Some(DragState::Move { orig, .. }) = &app.drag {
-        if let Some((first, _)) = orig.first() {
-            if let Some(n) = d.node(*first) {
-                let sel: BTreeSet<Id> = orig.iter().map(|(id, _)| *id).collect();
-                let mut lines = 0;
-                for o in d.nodes.iter().filter(|o| !sel.contains(&o.id)) {
-                    let nc = n.center();
-                    let oc = o.center();
-                    if (nc.x - oc.x).abs() < 3.0 {
-                        let x = view.to_screen(rect, pos2(nc.x, 0.0)).x;
-                        dashed(
-                            &painter,
-                            &[pos2(x, rect.top()), pos2(x, rect.bottom())],
-                            Stroke::new(
-                                1.0_f32,
-                                Color32::from_rgba_unmultiplied(226, 175, 68, 150),
-                            ),
-                            6.0,
-                        );
-                        lines += 1;
-                    }
-                    if (nc.y - oc.y).abs() < 3.0 {
-                        let y = view.to_screen(rect, pos2(0.0, nc.y)).y;
-                        dashed(
-                            &painter,
-                            &[pos2(rect.left(), y), pos2(rect.right(), y)],
-                            Stroke::new(
-                                1.0_f32,
-                                Color32::from_rgba_unmultiplied(226, 175, 68, 150),
-                            ),
-                            6.0,
-                        );
-                        lines += 1;
-                    }
-                    if lines >= 2 {
-                        break;
-                    }
-                }
-            }
+        let ids: Vec<Id> = orig.iter().map(|(id, _)| *id).collect();
+        let (xs, ys) = routing::alignment_guides(d, &ids, 0.6);
+        let guide_stroke = Stroke::new(1.1_f32, Color32::from_rgba_unmultiplied(226, 175, 68, 195));
+        for x in xs {
+            let sx = view.to_screen(rect, pos2(x, 0.0)).x;
+            dashed(
+                &painter,
+                &[pos2(sx, rect.top()), pos2(sx, rect.bottom())],
+                guide_stroke,
+                6.0,
+            );
+        }
+        for y in ys {
+            let sy = view.to_screen(rect, pos2(0.0, y)).y;
+            dashed(
+                &painter,
+                &[pos2(rect.left(), sy), pos2(rect.right(), sy)],
+                guide_stroke,
+                6.0,
+            );
         }
     }
 
@@ -1197,6 +1447,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 );
             }
         }
+    }
+
+    // One red exclamation per overlap, never just one per element. Markers are
+    // hidden in clean PNG exports.
+    if !light {
+        draw_overlap_markers(&painter, rect, view, &app.overlaps);
     }
 
     // Empty-state hint.

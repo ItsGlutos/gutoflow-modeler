@@ -298,6 +298,8 @@ impl App {
                             self.selected_flow = None;
                             self.tool = Tool::Select;
                             self.connect_from = None;
+                            self.quick_next = None;
+                            self.quick_next_rect = egui::Rect::NOTHING;
                             self.needs_fit = true;
                         }
                         if let Some(i) = close {
@@ -367,6 +369,15 @@ impl App {
                         .clicked()
                     {
                         self.snap = !self.snap;
+                        self.persist_config();
+                    }
+                    if toggle_btn(ui, "Precisão", self.precision)
+                        .on_hover_text(
+                            "Novas conexões desviam de elementos e de outras setas; sobreposições antigas recebem alertas vermelhos",
+                        )
+                        .clicked()
+                    {
+                        self.precision = !self.precision;
                         self.persist_config();
                     }
                     if toggle_btn(ui, "Modo turbo", self.turbo)
@@ -552,7 +563,7 @@ impl App {
             inner_margin: Margin::symmetric(12, 10),
             ..Default::default()
         };
-        egui::SidePanel::left("palette")
+        let panel = egui::SidePanel::left("palette")
             .exact_width(228.0)
             .resizable(false)
             .frame(frame)
@@ -672,11 +683,12 @@ impl App {
                 ui.separator();
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("Arraste um elemento até o quadro ou clique para escolher e depois clique no diagrama. Duplo clique no quadro abre a busca rápida.")
+                    RichText::new("Arraste para o quadro ou clique para escolher. Duplo clique no quadro abre a busca rápida. Arraste um elemento do quadro até aqui para excluir.")
                         .size(10.5)
                         .color(FAINT),
                 );
             });
+        self.palette_rect = panel.response.rect;
     }
 
     // ---------- Inspector shell ----------
@@ -977,6 +989,21 @@ impl App {
             .clicked()
         {
             self.snap = !self.snap;
+            self.persist_config();
+            ui.close_menu();
+        }
+        if ui
+            .add(Button::new(if self.precision {
+                "Precisão: ligada"
+            } else {
+                "Precisão: desligada"
+            }))
+            .on_hover_text(
+                "Novas conexões desviam de elementos e de outras setas; sobreposições antigas recebem alertas vermelhos",
+            )
+            .clicked()
+        {
+            self.precision = !self.precision;
             self.persist_config();
             ui.close_menu();
         }

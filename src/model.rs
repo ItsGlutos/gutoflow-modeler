@@ -9,6 +9,59 @@ pub type Id = u32;
 
 pub const LANE_WIDTH: f32 = 1200.0;
 
+/// Side of an element's bounding box used by a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Port {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Port {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
+
+    pub fn normal(self) -> Vec2 {
+        match self {
+            Self::Top => vec2(0.0, -1.0),
+            Self::Right => vec2(1.0, 0.0),
+            Self::Bottom => vec2(0.0, 1.0),
+            Self::Left => vec2(-1.0, 0.0),
+        }
+    }
+
+    pub fn is_horizontal(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    pub fn point(self, rect: Rect) -> Pos2 {
+        let c = rect.center();
+        match self {
+            Self::Top => pos2(c.x, rect.top()),
+            Self::Right => pos2(rect.right(), c.y),
+            Self::Bottom => pos2(c.x, rect.bottom()),
+            Self::Left => pos2(rect.left(), c.y),
+        }
+    }
+}
+
+/// A persisted interior bend of a manually adjusted or precision-routed arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoutePoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl RoutePoint {
+    pub fn from_pos(p: Pos2) -> Self {
+        Self { x: p.x, y: p.y }
+    }
+
+    pub fn pos(self) -> Pos2 {
+        pos2(self.x, self.y)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum NodeKind {
     StartEvent,
@@ -235,6 +288,54 @@ pub struct Flow {
     pub from: Id,
     pub to: Id,
     pub label: String,
+    /// Explicit source side. `None` keeps the classic automatic port choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_port: Option<Port>,
+    /// Explicit target side. `None` keeps the classic automatic port choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_port: Option<Port>,
+    /// Interior bend points of an adjusted or precision-routed arrow.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waypoints: Vec<RoutePoint>,
+}
+
+impl Flow {
+    pub fn new(id: Id, from: Id, to: Id, label: &str) -> Self {
+        Self {
+            id,
+            from,
+            to,
+            label: label.to_string(),
+            from_port: None,
+            to_port: None,
+            waypoints: Vec::new(),
+        }
+    }
+
+    pub fn waypoint_positions(&self) -> Vec<Pos2> {
+        self.waypoints.iter().map(|p| p.pos()).collect()
+    }
+
+    pub fn is_custom_route(&self) -> bool {
+        self.from_port.is_some() || self.to_port.is_some() || !self.waypoints.is_empty()
+    }
+
+    pub fn clear_route(&mut self) {
+        self.from_port = None;
+        self.to_port = None;
+        self.waypoints.clear();
+    }
+
+    pub fn set_route(&mut self, plan: &crate::routing::RoutePlan) {
+        self.from_port = Some(plan.from_port);
+        self.to_port = Some(plan.to_port);
+        self.waypoints = plan
+            .waypoints
+            .iter()
+            .copied()
+            .map(RoutePoint::from_pos)
+            .collect();
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -332,13 +433,45 @@ impl Diagram {
         if self.flows.iter().any(|f| f.from == from && f.to == to) {
             return None;
         }
+        if self.node(from).is_none() || self.node(to).is_none() {
+            return None;
+        }
         let id = self.alloc_id();
-        self.flows.push(Flow {
-            id,
-            from,
-            to,
-            label: label.to_string(),
-        });
+        self.flows.push(Flow::new(id, from, to, label));
+        Some(id)
+    }
+
+    /// Adds a flow using the selected routing policy at creation time. A
+    /// precision route is stored as normal bends; toggling precision later never
+    /// retroactively changes this or any older connection.
+    pub fn add_routed_flow(
+        &mut self,
+        from: Id,
+        to: Id,
+        label: &str,
+        precision: bool,
+    ) -> Option<Id> {
+        if from == to
+            || self.node(from).is_none()
+            || self.node(to).is_none()
+            || self.flows.iter().any(|f| f.from == from && f.to == to)
+        {
+            return None;
+        }
+        let plan = precision
+            .then(|| self.precision_route(from, to, None))
+            .flatten();
+        let id = self.alloc_id();
+        let mut flow = Flow::new(id, from, to, label);
+        if let Some(plan) = plan {
+            let (Some(a), Some(b)) = (self.node(from), self.node(to)) else {
+                return None;
+            };
+            if !plan.matches_auto(a.rect(), b.rect()) {
+                flow.set_route(&plan);
+            }
+        }
+        self.flows.push(flow);
         Some(id)
     }
 
@@ -430,9 +563,6 @@ impl Diagram {
         let ar = a.rect();
         let br = b.rect();
         let ac = ar.center();
-        let bc = br.center();
-        let dx = bc.x - ac.x;
-        let dy = bc.y - ac.y;
 
         if flow.from == flow.to {
             let r = 46.0;
@@ -443,40 +573,29 @@ impl Diagram {
                 pos2(ar.right(), ac.y + 18.0),
             ];
         }
+        crate::routing::expand_route(
+            ar,
+            br,
+            flow.from_port,
+            flow.to_port,
+            &flow.waypoint_positions(),
+        )
+    }
 
-        if bc.x < ac.x - 20.0 {
-            // Loop back around the bottom of both elements.
-            let y = ar.bottom().max(br.bottom()) + 54.0;
-            return vec![
-                pos2(ac.x, ar.bottom()),
-                pos2(ac.x, y),
-                pos2(bc.x, y),
-                pos2(bc.x, br.bottom()),
-            ];
-        }
+    /// Plans a precision route for a new connection (or a reroute excluding
+    /// `ignore_flow`). It is intentionally computed on demand, not per frame.
+    pub fn precision_route(
+        &self,
+        from: Id,
+        to: Id,
+        ignore_flow: Option<Id>,
+    ) -> Option<crate::routing::RoutePlan> {
+        crate::routing::precision_route(self, from, to, ignore_flow)
+    }
 
-        if dx.abs() >= dy.abs() {
-            let sx = pos2(ar.right(), ac.y);
-            let ex = pos2(br.left(), bc.y);
-            if (ac.y - bc.y).abs() < 1.5 {
-                return vec![sx, ex];
-            }
-            let mx = (ar.right() + br.left()) * 0.5;
-            vec![sx, pos2(mx, ac.y), pos2(mx, bc.y), ex]
-        } else {
-            let (y0, y1) = if dy > 0.0 {
-                (ar.bottom(), br.top())
-            } else {
-                (ar.top(), br.bottom())
-            };
-            let my = (y0 + y1) * 0.5;
-            vec![
-                pos2(ac.x, y0),
-                pos2(ac.x, my),
-                pos2(bc.x, my),
-                pos2(bc.x, y1),
-            ]
-        }
+    /// One entry for every node/arrow or arrow/arrow overlap on the canvas.
+    pub fn overlaps(&self) -> Vec<crate::routing::Overlap> {
+        crate::routing::find_overlaps(self)
     }
 
     pub fn validate(&self) -> Vec<Issue> {

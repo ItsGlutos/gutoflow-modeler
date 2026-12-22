@@ -3,13 +3,54 @@
 
 use crate::app::*;
 use crate::canvas::{self, Tool};
-use crate::model::{NodeKind, LANE_WIDTH};
+use crate::model::{display_name, NodeKind, LANE_WIDTH};
+use crate::routing;
 use crate::ui::*;
 use eframe::egui::{
     self, pos2, vec2, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id as EguiId,
     Key, Margin, Order, RichText, Sense, Stroke, StrokeKind, TextEdit, Vec2,
 };
 use std::time::{Duration, Instant};
+
+const NEXT_WIDTH: f32 = 392.0;
+const NEXT_PAD: f32 = 12.0;
+const NEXT_HEADER: f32 = 48.0;
+const NEXT_TILE_HEIGHT: f32 = 32.0;
+const NEXT_GAP: f32 = 6.0;
+
+/// Overall size of the "create from this element" popup for the given rows.
+pub fn quick_next_size(kinds: &[NodeKind]) -> Vec2 {
+    let rows = kinds.len().div_ceil(2).max(1) as f32;
+    vec2(
+        NEXT_WIDTH,
+        NEXT_PAD * 2.0 + NEXT_HEADER + rows * NEXT_TILE_HEIGHT + (rows - 1.0) * NEXT_GAP,
+    )
+}
+
+/// Screen rectangles of the creation tiles, shared by painting and UI tests.
+pub fn quick_next_tile_rects(
+    origin: egui::Pos2,
+    kinds: &[NodeKind],
+) -> Vec<(NodeKind, egui::Rect)> {
+    let tile_w = (NEXT_WIDTH - NEXT_PAD * 2.0 - NEXT_GAP) * 0.5;
+    let top = origin.y + NEXT_PAD + NEXT_HEADER;
+    kinds
+        .iter()
+        .enumerate()
+        .map(|(i, kind)| {
+            let col = (i % 2) as f32;
+            let row = (i / 2) as f32;
+            let min = pos2(
+                origin.x + NEXT_PAD + col * (tile_w + NEXT_GAP),
+                top + row * (NEXT_TILE_HEIGHT + NEXT_GAP),
+            );
+            (
+                *kind,
+                egui::Rect::from_min_size(min, vec2(tile_w, NEXT_TILE_HEIGHT)),
+            )
+        })
+        .collect()
+}
 
 impl App {
     pub fn overlays(&mut self, ctx: &Context) {
@@ -18,7 +59,9 @@ impl App {
         self.minimap(ctx);
         self.recovery_banner(ctx);
         self.quick_add_popup(ctx);
+        self.quick_next_popup(ctx);
         self.rename_overlay(ctx);
+        self.palette_delete_overlay(ctx);
         self.toasts(ctx);
     }
 
@@ -34,6 +77,7 @@ impl App {
             name
         };
         let turbo = self.turbo;
+        let precision = self.precision;
         let tool = self.tool;
         let pos = self.canvas_rect.left_top() + vec2(14.0, 12.0);
         egui::Area::new(EguiId::new("crumb"))
@@ -56,6 +100,9 @@ impl App {
                         ui.label(RichText::new("· BPMN 2.0").size(11.0).color(FAINT));
                         if turbo {
                             chip(ui, "Modo turbo", AMBER);
+                        }
+                        if precision {
+                            chip(ui, "Precisão", ACCENT_HOVER);
                         }
                         match tool {
                             Tool::Connect => {
@@ -392,6 +439,316 @@ impl App {
         }
     }
 
+    fn quick_next_popup(&mut self, ctx: &Context) {
+        let Some(mut state) = self.quick_next.take() else {
+            self.quick_next_rect = egui::Rect::NOTHING;
+            return;
+        };
+        let idx = self.active;
+        let Some(node) = self.docs[idx].diagram.node(state.source).cloned() else {
+            self.quick_next_rect = egui::Rect::NOTHING;
+            return;
+        };
+        let kinds = routing::successor_kinds();
+        let size = quick_next_size(&kinds);
+        let canvas = self.canvas_rect;
+        let source_rect = canvas::screen_rect(self.view, canvas, node.rect());
+        let mut x = source_rect.right() + 12.0;
+        if x + size.x > canvas.right() - 8.0 {
+            x = source_rect.left() - 12.0 - size.x;
+        }
+        let max_x = (canvas.right() - 8.0 - size.x).max(canvas.left() + 8.0);
+        x = x.clamp(canvas.left() + 8.0, max_x);
+        let max_y = (canvas.bottom() - 8.0 - size.y).max(canvas.top() + 8.0);
+        let y = (source_rect.center().y - 34.0).clamp(canvas.top() + 8.0, max_y);
+        let origin = pos2(x, y);
+        let title = format!("«{}»", truncate(&display_name(&node), 34));
+
+        let mut keep = true;
+        let mut add: Option<NodeKind> = None;
+        let area = egui::Area::new(EguiId::new("quicknext"))
+            .order(Order::Tooltip)
+            .fixed_pos(origin)
+            .show(ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let p = ui.painter().clone();
+                rrect_stroke(&p, rect, 11.0, PANEL_2, Stroke::new(1.0_f32, BORDER));
+                rrect(
+                    &p,
+                    egui::Rect::from_min_size(
+                        rect.min + vec2(NEXT_PAD, 0.0),
+                        vec2(rect.width() - NEXT_PAD * 2.0, 2.0),
+                    ),
+                    1.0,
+                    ACCENT,
+                );
+                text_in_rect(
+                    ui,
+                    &p,
+                    egui::Rect::from_min_max(
+                        pos2(rect.left() + NEXT_PAD, rect.top() + 9.0),
+                        pos2(rect.right() - 40.0, rect.top() + 23.0),
+                    ),
+                    "CRIAR A PARTIR DE",
+                    9.5,
+                    FAINT,
+                    Align2::LEFT_CENTER,
+                    1,
+                );
+                text_in_rect(
+                    ui,
+                    &p,
+                    egui::Rect::from_min_max(
+                        pos2(rect.left() + NEXT_PAD, rect.top() + 22.0),
+                        pos2(rect.right() - 40.0, rect.top() + 46.0),
+                    ),
+                    &title,
+                    13.5,
+                    TEXT,
+                    Align2::LEFT_CENTER,
+                    1,
+                );
+
+                let close_rect = egui::Rect::from_min_size(
+                    pos2(rect.right() - 36.0, rect.top() + 9.0),
+                    vec2(24.0, 24.0),
+                );
+                let close_resp =
+                    ui.interact(close_rect, ui.id().with("next_close"), Sense::click());
+                if close_resp.hovered() {
+                    rrect(&p, close_rect, 6.0, CARD);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let cc = close_rect.center();
+                let x_col = if close_resp.hovered() {
+                    Color32::WHITE
+                } else {
+                    MUTED
+                };
+                p.line_segment(
+                    [cc + vec2(-4.0, -4.0), cc + vec2(4.0, 4.0)],
+                    Stroke::new(1.5_f32, x_col),
+                );
+                p.line_segment(
+                    [cc + vec2(-4.0, 4.0), cc + vec2(4.0, -4.0)],
+                    Stroke::new(1.5_f32, x_col),
+                );
+                if close_resp.clicked() {
+                    keep = false;
+                }
+
+                for (kind, tile) in quick_next_tile_rects(origin, &kinds) {
+                    let resp = ui.interact(
+                        tile,
+                        ui.id().with(("next_tile", kind.label())),
+                        Sense::click(),
+                    );
+                    let hot = resp.hovered();
+                    let bg = if hot {
+                        Color32::from_rgb(42, 50, 63)
+                    } else {
+                        Color32::from_rgb(32, 38, 48)
+                    };
+                    rrect_stroke(
+                        &p,
+                        tile,
+                        7.0,
+                        bg,
+                        Stroke::new(1.0_f32, if hot { ACCENT } else { BORDER_SOFT }),
+                    );
+                    kind_icon(
+                        &p,
+                        kind,
+                        egui::Rect::from_center_size(
+                            pos2(tile.left() + 18.0, tile.center().y),
+                            Vec2::splat(17.0),
+                        ),
+                        if hot { ACCENT_HOVER } else { kind.accent() },
+                        1.45,
+                    );
+                    text_left(
+                        ui,
+                        &p,
+                        egui::Rect::from_min_max(
+                            pos2(tile.left() + 32.0, tile.top()),
+                            pos2(tile.right() - 4.0, tile.bottom()),
+                        ),
+                        kind.label(),
+                        11.8,
+                        if hot { Color32::WHITE } else { TEXT },
+                    );
+                    if hot {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.clicked() {
+                        add = Some(kind);
+                        keep = false;
+                    }
+                }
+            });
+        let popup_rect = area.response.rect;
+        if !state.just_opened {
+            let pressed_outside = ctx.input(|i| {
+                i.pointer.any_pressed()
+                    && i.pointer
+                        .interact_pos()
+                        .map(|p| !popup_rect.contains(p))
+                        .unwrap_or(false)
+            });
+            if pressed_outside {
+                keep = false;
+            }
+        }
+        if let Some(kind) = add {
+            self.create_successor(node.id, kind);
+            self.quick_next_rect = egui::Rect::NOTHING;
+            return;
+        }
+        if keep {
+            state.just_opened = false;
+            self.quick_next = Some(state);
+            self.quick_next_rect = popup_rect;
+        } else {
+            self.quick_next_rect = egui::Rect::NOTHING;
+        }
+    }
+
+    fn palette_delete_overlay(&mut self, ctx: &Context) {
+        if !self.palette_drop_active || !self.palette_rect.is_positive() || self.chrome_hidden {
+            return;
+        }
+        let panel_rect = self.palette_rect;
+        let count = match &self.drag {
+            Some(crate::canvas::DragState::Move { orig, .. }) => orig.len(),
+            _ => 0,
+        };
+        let blur = self.backdrop_blur.clone();
+        let has_blur = blur.is_some();
+        egui::Area::new(EguiId::new("palette_delete_overlay"))
+            .order(Order::Tooltip)
+            .interactable(false)
+            .fixed_pos(panel_rect.min)
+            .show(ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(panel_rect.size(), Sense::hover());
+                let p = ui.painter().clone();
+                let time = ui.input(|i| i.time);
+                if let Some(blur) = &blur {
+                    p.add(blur.shape(rect, 4.2));
+                }
+                // Frosted veil over the palette.
+                p.rect_filled(
+                    rect,
+                    CornerRadius::ZERO,
+                    Color32::from_rgba_unmultiplied(27, 22, 29, if has_blur { 94 } else { 236 }),
+                );
+                if !has_blur {
+                    // Soft colour smears give the headless / fallback veil a
+                    // frosted feel even without a framebuffer to blur.
+                    for (offset, color) in [
+                        (
+                            vec2(-40.0, 120.0),
+                            Color32::from_rgba_unmultiplied(82, 145, 245, 26),
+                        ),
+                        (
+                            vec2(30.0, 310.0),
+                            Color32::from_rgba_unmultiplied(235, 96, 96, 25),
+                        ),
+                        (
+                            vec2(-20.0, 520.0),
+                            Color32::from_rgba_unmultiplied(70, 190, 120, 20),
+                        ),
+                    ] {
+                        let smear =
+                            egui::Rect::from_center_size(rect.center() + offset, vec2(180.0, 46.0));
+                        p.add(
+                            egui::epaint::RectShape::filled(smear, CornerRadius::same(23), color)
+                                .with_blur_width(30.0),
+                        );
+                    }
+                }
+
+                let pulse = 0.72 + 0.28 * ((time * 4.4).sin() * 0.5 + 0.5) as f32;
+                outline(
+                    &p,
+                    rect.shrink(3.0),
+                    11.0,
+                    Stroke::new(
+                        1.7_f32,
+                        Color32::from_rgba_unmultiplied(235, 96, 96, (170.0 * pulse) as u8),
+                    ),
+                );
+                let card = egui::Rect::from_center_size(
+                    rect.center() + vec2(0.0, -6.0),
+                    vec2(rect.width() - 26.0, 128.0),
+                );
+                rrect_stroke(
+                    &p,
+                    card,
+                    14.0,
+                    Color32::from_rgba_unmultiplied(43, 20, 26, 238),
+                    Stroke::new(
+                        1.2_f32,
+                        Color32::from_rgba_unmultiplied(235, 96, 96, (160.0 + 60.0 * pulse) as u8),
+                    ),
+                );
+                let icon_c = pos2(card.center().x, card.top() + 31.0);
+                p.circle_filled(
+                    icon_c,
+                    18.0 + pulse * 1.2,
+                    Color32::from_rgba_unmultiplied(235, 96, 96, 35),
+                );
+                p.circle_stroke(
+                    icon_c,
+                    17.0,
+                    Stroke::new(1.8_f32, Color32::from_rgb(255, 118, 118)),
+                );
+                p.line_segment(
+                    [icon_c + vec2(0.0, -8.0), icon_c + vec2(0.0, 2.0)],
+                    Stroke::new(3.2_f32, Color32::from_rgb(255, 128, 128)),
+                );
+                p.circle_filled(
+                    icon_c + vec2(0.0, 7.6),
+                    2.0,
+                    Color32::from_rgb(255, 128, 128),
+                );
+                text_in_rect(
+                    ui,
+                    &p,
+                    egui::Rect::from_min_max(
+                        pos2(card.left() + 6.0, card.top() + 55.0),
+                        pos2(card.right() - 6.0, card.bottom() - 21.0),
+                    ),
+                    "Solte aqui para deletar",
+                    15.5,
+                    Color32::from_rgb(255, 108, 108),
+                    Align2::CENTER_CENTER,
+                    2,
+                );
+                let detail = if count == 1 {
+                    "1 elemento será removido".to_string()
+                } else if count > 1 {
+                    format!("{count} elementos serão removidos")
+                } else {
+                    String::new()
+                };
+                if !detail.is_empty() {
+                    text_in_rect(
+                        ui,
+                        &p,
+                        egui::Rect::from_min_max(
+                            pos2(card.left() + 6.0, card.bottom() - 24.0),
+                            pos2(card.right() - 6.0, card.bottom() - 6.0),
+                        ),
+                        &detail,
+                        10.8,
+                        Color32::from_rgb(236, 165, 167),
+                        Align2::CENTER_CENTER,
+                        1,
+                    );
+                }
+            });
+    }
+
     fn rename_overlay(&mut self, ctx: &Context) {
         let Some(mut rn) = self.rename.take() else {
             return;
@@ -537,6 +894,10 @@ impl App {
                                 ("Roda do mouse", "Rolar; com Ctrl, dar zoom"),
                                 ("Botão do meio", "Arrastar para mover a tela (ou Espaço + arrastar)"),
                                 ("Duplo clique", "No quadro: adicionar elemento; no elemento: renomear"),
+                                ("Clique em um elemento", "Abrir a janela para criar o próximo, já alinhado e conectado"),
+                                ("Arrastar para a paleta", "Excluir os elementos arrastados ao soltar no aviso vermelho"),
+                                ("Arrastar um trecho da seta", "Ajustar a trajetória mantendo segmentos retos e ângulos de 90°"),
+                                ("Precisão", "Novas setas desviam de elementos e de outras setas; cada sobreposição avisa com um ! vermelho"),
                                 ("Arrastar bolinhas azuis", "Criar conexões entre elementos"),
                                 ("Shift + clique", "Selecionar vários elementos"),
                                 ("Setas do teclado", "Mover a seleção (com Shift, mais rápido)"),

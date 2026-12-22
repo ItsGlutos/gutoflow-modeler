@@ -201,7 +201,7 @@ impl App {
         });
         ui.add_space(6.0);
         ui.label(
-            RichText::new("Dica: dê um clique duplo no elemento para renomear direto no diagrama. Arraste as bolinhas azuis para criar conexões.")
+            RichText::new("Dica: clique no elemento para criar o próximo já conectado. Duplo clique renomeia; as bolinhas azuis criam conexões.")
                 .size(11.0)
                 .color(FAINT),
         );
@@ -221,6 +221,11 @@ impl App {
             }
         };
         let mut edited = false;
+        let mut reset_route = false;
+        let custom_route = self.docs[idx]
+            .diagram
+            .flow(fid)
+            .is_some_and(Flow::is_custom_route);
         {
             let Some(f) = self.docs[idx].diagram.flow_mut(fid) else {
                 return;
@@ -261,8 +266,38 @@ impl App {
                     .size(11.0)
                     .color(FAINT),
             );
+            ui.add_space(8.0);
+            section_title(ui, "Trajeto");
+            ui.label(
+                RichText::new(if custom_route {
+                    "Trajeto ajustado, com segmentos retos e ângulos de 90°."
+                } else {
+                    "Trajeto automático entre os elementos."
+                })
+                .size(11.5)
+                .color(MUTED),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new("Selecione a seta e arraste um trecho (ou a alça azul no meio dele) para mudar a trajetória. As pontas continuam presas aos elementos.")
+                    .size(11.0)
+                    .color(FAINT),
+            );
+            if custom_route {
+                ui.add_space(4.0);
+                if soft_button(ui, "Redefinir trajeto").clicked() {
+                    reset_route = true;
+                }
+            }
         }
-        if edited {
+        if reset_route {
+            self.push_undo();
+            if let Some(f) = self.docs[idx].diagram.flow_mut(fid) {
+                f.clear_route();
+            }
+            self.last_undo_time = None;
+            self.toast("Trajeto automático restaurado.", ToastKind::Info);
+        } else if edited {
             self.commit_edit(before);
         }
         ui.add_space(10.0);

@@ -3,9 +3,11 @@
 //! without opening a window.
 
 use crate::app::App;
-use crate::canvas::Tool;
+use crate::canvas::{DragState, Tool};
 use crate::io;
 use crate::model::*;
+use crate::overlays;
+use crate::routing;
 use crate::ui;
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, ViewportId};
 use std::time::Duration;
@@ -26,6 +28,7 @@ impl Harness {
             autosave: false,
             grid: true,
             snap: true,
+            precision: false,
         };
         let app = App::from_config(&ctx, cfg, None, None, false);
         let mut h = Self {
@@ -168,6 +171,14 @@ impl Harness {
 
     fn flow_count(&self) -> usize {
         self.app.docs[self.app.active].diagram.flows.len()
+    }
+
+    fn set_diagram(&mut self, diagram: Diagram) {
+        self.app.docs[self.app.active].diagram = diagram;
+        self.app.selection.clear();
+        self.app.selected_flow = None;
+        self.app.needs_fit = true;
+        self.idle(3);
     }
 }
 
@@ -639,6 +650,7 @@ fn large_diagram_stays_responsive_and_consistent() {
         autosave: false,
         grid: true,
         snap: true,
+        precision: false,
     };
     let mut app = App::from_config(&ctx, cfg, None, None, false);
     app.docs[0].diagram = d;
@@ -669,4 +681,427 @@ fn large_diagram_stays_responsive_and_consistent() {
         per_frame < Duration::from_millis(120),
         "frame took {per_frame:?}"
     );
+}
+
+#[test]
+fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_node() {
+    let mut h = Harness::new();
+    let source = h.node("Solicitar compra");
+    let nodes_before = h.node_count();
+    let flows_before = h.flow_count();
+
+    h.click(source.center());
+    assert!(
+        h.app.quick_next.is_some(),
+        "clicking an element opens the creation window"
+    );
+    h.idle(2);
+    let popup = h.app.quick_next_rect;
+    assert!(
+        popup.is_positive(),
+        "popup has a visible rectangle: {popup:?}"
+    );
+    assert!(
+        h.app.canvas_rect.contains(popup.center()),
+        "popup {popup:?} should stay over the canvas {:?}",
+        h.app.canvas_rect
+    );
+    assert_eq!(
+        h.node_count(),
+        nodes_before,
+        "opening the window creates nothing yet"
+    );
+
+    let kinds = routing::successor_kinds();
+    assert_eq!(
+        kinds.len(),
+        11,
+        "all kinds except the start event can be created"
+    );
+    assert!(kinds.iter().all(|k| *k != NodeKind::StartEvent));
+    let tiles = overlays::quick_next_tile_rects(popup.min, &kinds);
+    let task_tile = tiles
+        .iter()
+        .find(|(kind, _)| *kind == NodeKind::Task)
+        .expect("task tile")
+        .1;
+    h.click_at(task_tile.center());
+    h.idle(1);
+
+    assert!(
+        h.app.quick_next.is_none(),
+        "choosing closes the creation window"
+    );
+    assert_eq!(h.node_count(), nodes_before + 1);
+    assert_eq!(h.flow_count(), flows_before + 1);
+    let d = &h.app.docs[h.app.active].diagram;
+    let added_id = *h
+        .app
+        .selection
+        .iter()
+        .next()
+        .expect("the new element is selected");
+    let added = d.node(added_id).expect("new element").clone();
+    let source_now = d.node(source.id).expect("source").clone();
+    assert_eq!(added.kind, NodeKind::Task);
+    assert_ne!(added.id, source.id);
+    let aligned_x = (added.center().x - source_now.center().x).abs() < 0.01;
+    let aligned_y = (added.center().y - source_now.center().y).abs() < 0.01;
+    assert!(
+        aligned_x || aligned_y,
+        "new element must follow the source's alignment ruler: {:?} vs {:?}",
+        added.center(),
+        source_now.center()
+    );
+    assert!(
+        d.lanes.is_empty()
+            || d.lanes.iter().any(
+                |lane| added.rect().top() >= lane.y && added.rect().bottom() <= lane.y + lane.h
+            ),
+        "new element should sit fully inside a lane when lanes exist: {:?}",
+        added.rect()
+    );
+    for other in &d.nodes {
+        if other.id != added.id {
+            assert!(
+                !added
+                    .rect()
+                    .expand(0.5)
+                    .intersects(other.rect().expand(0.5)),
+                "new element {:?} overlaps {} {:?}",
+                added.rect(),
+                other.name,
+                other.rect()
+            );
+        }
+    }
+    let added_flow = d
+        .flows
+        .iter()
+        .find(|f| f.from == source.id && f.to == added.id)
+        .expect("automatic arrow from the clicked element to the new one");
+    let pts = d.flow_points(added_flow);
+    assert!(pts.len() >= 2);
+    for seg in pts.windows(2) {
+        assert!(
+            (seg[1].x - seg[0].x).abs() < 0.05 || (seg[1].y - seg[0].y).abs() < 0.05,
+            "new arrow must be straight/orthogonal: {pts:?}"
+        );
+    }
+    // The bundled sample already has three overlaps between old arrows; they
+    // stay visible, but the newly created element and arrow add none of their own.
+    assert!(
+        h.app.overlaps.iter().all(|o| match o.kind {
+            routing::OverlapKind::Node { flow, node } => {
+                flow != added_flow.id && node != added.id
+            }
+            routing::OverlapKind::Flow { a, b } => a != added_flow.id && b != added_flow.id,
+        }),
+        "the auto-created element and arrow should add no overlaps: {:?}",
+        h.app.overlaps
+    );
+    assert!(h.app.docs[h.app.active].dirty);
+
+    // Element + automatic arrow are one undo step.
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.node_count(), nodes_before);
+    assert_eq!(h.flow_count(), flows_before);
+    h.key(Key::Y, Modifiers::COMMAND);
+    assert_eq!(h.node_count(), nodes_before + 1);
+    assert_eq!(h.flow_count(), flows_before + 1);
+}
+
+#[test]
+fn creation_window_stays_inside_canvas_near_right_edge_and_closes_on_escape() {
+    let mut h = Harness::new();
+    let source = h.node("Concluído");
+    h.click(source.center());
+    h.idle(2);
+    let popup = h.app.quick_next_rect;
+    assert!(popup.is_positive());
+    assert!(
+        popup.left() >= h.app.canvas_rect.left()
+            && popup.right() <= h.app.canvas_rect.right()
+            && popup.top() >= h.app.canvas_rect.top()
+            && popup.bottom() <= h.app.canvas_rect.bottom(),
+        "popup {popup:?} escaped canvas {:?}",
+        h.app.canvas_rect
+    );
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(
+        h.app.quick_next.is_none(),
+        "Escape closes the creation window"
+    );
+    assert_eq!(h.node_count(), 12);
+}
+
+#[test]
+fn dragging_element_to_palette_shows_delete_state_then_deletes_with_undo() {
+    let mut h = Harness::new();
+    let target = h.node("Negociar prazo");
+    let nodes_before = h.node_count();
+    let flows_before = h.flow_count();
+    let palette = h.app.palette_rect;
+    assert!(palette.is_positive(), "palette bounds are recorded");
+    let start = h.screen(target.center());
+    let end = palette.center();
+
+    h.press(start, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=6 {
+        let t = i as f32 / 6.0;
+        h.move_to(start + (end - start) * t);
+        h.idle(1);
+    }
+    assert!(
+        matches!(h.app.drag, Some(DragState::Move { moved: true, .. })),
+        "the element is being dragged"
+    );
+    assert!(
+        h.app.palette_drop_active,
+        "hovering the palette with dragged elements activates the red delete target"
+    );
+    assert_eq!(
+        h.node_count(),
+        nodes_before,
+        "nothing is deleted before release"
+    );
+
+    h.release(end, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    assert!(!h.app.palette_drop_active);
+    assert_eq!(h.node_count(), nodes_before - 1);
+    assert!(h.app.docs[h.app.active].diagram.node(target.id).is_none());
+    assert!(h.flow_count() < flows_before);
+    assert!(h.app.selection.is_empty());
+    assert!(h.app.selected_flow.is_none());
+    assert!(h.app.docs[h.app.active].dirty);
+    assert!(h.app.toasts.iter().any(|t| t.text.contains("excluído")));
+
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.node_count(), nodes_before);
+    assert_eq!(h.flow_count(), flows_before);
+    assert!(h.app.docs[h.app.active].diagram.node(target.id).is_some());
+    h.key(Key::Y, Modifiers::COMMAND);
+    assert_eq!(h.node_count(), nodes_before - 1);
+}
+
+#[test]
+fn dragging_an_arrow_segment_keeps_right_angles_and_is_undoable() {
+    let mut h = Harness::new();
+    let d = h.app.docs[h.app.active].diagram.clone();
+    let flow = d
+        .flows
+        .iter()
+        .find(|f| {
+            d.node(f.from).map(|n| n.name.as_str()) == Some("Necessidade")
+                && d.node(f.to).map(|n| n.name.as_str()) == Some("Solicitar compra")
+        })
+        .expect("sample start arrow")
+        .clone();
+    let original_pts = d.flow_points(&flow);
+    let original_mid = original_pts[0] + (original_pts[1] - original_pts[0]) * 0.5;
+    let start = h.screen(original_mid);
+    let delta = egui::vec2(0.0, 46.0);
+    h.press(start, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    assert_eq!(h.app.selected_flow, Some(flow.id));
+    assert!(matches!(h.app.drag, Some(DragState::FlowSegment { .. })));
+    for i in 1..=5 {
+        h.move_to(start + delta * (i as f32 / 5.0));
+    }
+    h.release(start + delta, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+
+    let adjusted = h.app.docs[h.app.active]
+        .diagram
+        .flow(flow.id)
+        .unwrap()
+        .clone();
+    assert!(adjusted.is_custom_route(), "dragging stores a custom route");
+    let pts = h.app.docs[h.app.active].diagram.flow_points(&adjusted);
+    assert!(pts.len() >= 4, "dog-leg should add bends: {pts:?}");
+    for (i, seg) in pts.windows(2).enumerate() {
+        assert!(seg[1].x - seg[0].x != 0.0 || seg[1].y - seg[0].y != 0.0);
+        assert!(
+            (seg[1].x - seg[0].x).abs() < 0.05 || (seg[1].y - seg[0].y).abs() < 0.05,
+            "segment {i} is diagonal: {seg:?}"
+        );
+    }
+    assert!(
+        pts.iter().any(|p| p.y > original_mid.y + 20.0),
+        "the dragged segment moved down: {pts:?}"
+    );
+    let ar = h.app.docs[h.app.active]
+        .diagram
+        .node(flow.from)
+        .unwrap()
+        .rect();
+    let br = h.app.docs[h.app.active]
+        .diagram
+        .node(flow.to)
+        .unwrap()
+        .rect();
+    assert!((pts[0] - Port::Right.point(ar)).length() < 0.05);
+    assert!((*pts.last().unwrap() - Port::Left.point(br)).length() < 0.05);
+    assert!(h.app.docs[h.app.active].dirty);
+
+    h.key(Key::Z, Modifiers::COMMAND);
+    let restored = h.app.docs[h.app.active]
+        .diagram
+        .flow(flow.id)
+        .unwrap()
+        .clone();
+    assert!(
+        !restored.is_custom_route(),
+        "undo restores the automatic route"
+    );
+    assert_eq!(
+        h.app.docs[h.app.active].diagram.flow_points(&restored),
+        original_pts
+    );
+    h.key(Key::Y, Modifiers::COMMAND);
+    assert!(h.app.docs[h.app.active]
+        .diagram
+        .flow(flow.id)
+        .unwrap()
+        .is_custom_route());
+}
+
+#[test]
+fn precision_routes_only_new_arrows_and_marks_every_old_overlap() {
+    let mut h = Harness::new();
+    let mut d = Diagram::new("Precisão");
+    d.add_lane();
+    let a = d.add_node(NodeKind::Task, "A", 40.0, 200.0);
+    let b = d.add_node(NodeKind::Task, "B", 700.0, 200.0);
+    let block1 = d.add_node(NodeKind::Task, "Bloqueio 1", 250.0, 185.0);
+    let block2 = d.add_node(NodeKind::Task, "Bloqueio 2", 470.0, 185.0);
+    let old_flow = d.add_flow(a, b, "").unwrap();
+    let l = d.add_node(NodeKind::Task, "L", 40.0, 500.0);
+    let r = d.add_node(NodeKind::Task, "R", 700.0, 500.0);
+    let block3 = d.add_node(NodeKind::Task, "Bloqueio 3", 350.0, 485.0);
+    h.set_diagram(d);
+    let old_before = h.app.docs[0]
+        .diagram
+        .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap());
+    assert_eq!(
+        h.app.overlaps.len(),
+        2,
+        "old arrow crosses two nodes: {:?}",
+        h.app.overlaps
+    );
+    assert!(h
+        .app
+        .overlaps
+        .iter()
+        .all(|o| matches!(o.kind, routing::OverlapKind::Node { flow, .. } if flow == old_flow)));
+    let old_nodes: Vec<Id> = h
+        .app
+        .overlaps
+        .iter()
+        .filter_map(|o| match o.kind {
+            routing::OverlapKind::Node { node, .. } => Some(node),
+            _ => None,
+        })
+        .collect();
+    assert!(old_nodes.contains(&block1) && old_nodes.contains(&block2));
+
+    // Turning Precision on never reroutes an existing connection.
+    h.app.precision = true;
+    h.idle(2);
+    let old_after_toggle = h.app.docs[0]
+        .diagram
+        .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap());
+    assert_eq!(old_before, old_after_toggle);
+    assert_eq!(h.app.overlaps.len(), 2);
+
+    // A new connection gets a stored precision route that avoids the blocker
+    // and the old (possibly overlapping) arrows.
+    h.app.add_flow(l, r, "");
+    let new_flow_id = h.app.selected_flow.expect("new flow selected");
+    h.idle(2);
+    let diagram = &h.app.docs[0].diagram;
+    let new_flow = diagram.flow(new_flow_id).unwrap().clone();
+    assert!(
+        new_flow.is_custom_route(),
+        "precision result is persisted as bends"
+    );
+    let new_pts = diagram.flow_points(&new_flow);
+    for seg in new_pts.windows(2) {
+        assert!(
+            (seg[1].x - seg[0].x).abs() < 0.05 || (seg[1].y - seg[0].y).abs() < 0.05,
+            "precision route is orthogonal: {new_pts:?}"
+        );
+    }
+    let block3_rect = diagram.node(block3).unwrap().rect();
+    let hits: usize = routing::node_overlap_groups(&new_pts, block3_rect).len();
+    assert_eq!(
+        hits, 0,
+        "new arrow should dodge the blocking element: {new_pts:?}"
+    );
+    assert_eq!(
+        h.app.overlaps.len(),
+        2,
+        "only the old overlaps remain; the new arrow enters clean: {:?}",
+        h.app.overlaps
+    );
+    assert!(h
+        .app
+        .overlaps
+        .iter()
+        .all(|o| matches!(o.kind, routing::OverlapKind::Node { flow, .. } if flow == old_flow)));
+    assert_eq!(
+        old_after_toggle,
+        diagram.flow_points(diagram.flow(old_flow).unwrap()),
+        "old arrows stay untouched when new ones are routed"
+    );
+    // Turning Precision off also leaves already-created routes untouched.
+    h.app.precision = false;
+    h.idle(2);
+    assert_eq!(
+        new_pts,
+        h.app.docs[0]
+            .diagram
+            .flow_points(h.app.docs[0].diagram.flow(new_flow_id).unwrap())
+    );
+}
+
+#[test]
+fn dragging_near_an_existing_alignment_magnetizes_and_draws_the_ruler() {
+    let mut h = Harness::new();
+    let mut d = Diagram::new("Ímã");
+    d.add_lane();
+    let a = d.add_node(NodeKind::Task, "A", 100.0, 106.0);
+    let b = d.add_node(NodeKind::Task, "B", 400.0, 103.0);
+    h.set_diagram(d);
+    let target = h.node("B");
+    let other = h.node("A");
+    assert_eq!(other.id, a);
+    let start = h.screen(target.center());
+    let end = h.screen(target.center() + egui::vec2(0.0, 3.0));
+    h.press(start, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=3 {
+        h.move_to(start + (end - start) * (i as f32 / 3.0));
+    }
+    // The guide function used by the canvas reports the shared centre line.
+    let (_, guides) =
+        routing::alignment_guides(&h.app.docs[h.app.active].diagram, &[target.id], 0.6);
+    assert!(
+        guides.iter().any(|y| (y - other.center().y).abs() < 0.01),
+        "alignment ruler should be visible at the shared centre: {guides:?}"
+    );
+    h.release(end, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    let moved = h.node("B");
+    let stationary = h.node("A");
+    assert_eq!(moved.id, b);
+    assert_eq!(moved.x, 400.0);
+    assert_eq!(moved.y, stationary.y);
+    assert!(
+        (moved.center().y - stationary.center().y).abs() < 0.01,
+        "magnetism should snap the element to the shared ruler: {} vs {}",
+        moved.center().y,
+        stationary.center().y
+    );
+    assert!(h.app.docs[h.app.active].dirty);
 }

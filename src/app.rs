@@ -4,10 +4,12 @@
 use crate::canvas::{self, DragState, QuickAddState, RenameState, Tool, View, SNAP};
 use crate::io;
 use crate::model::*;
+use crate::routing;
 use crate::ui::*;
 use eframe::egui::{self, vec2, Color32, Context, Frame, Key, Pos2, Ui};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone)]
@@ -77,6 +79,12 @@ pub struct Recovery {
     pub when: String,
 }
 
+/// Contextual creation popup opened by clicking an element on the canvas.
+pub struct QuickNextState {
+    pub source: Id,
+    pub just_opened: bool,
+}
+
 pub struct ShotState {
     pub path: PathBuf,
     pub frames: u32,
@@ -112,12 +120,18 @@ pub struct App {
     pub snap: bool,
     pub grid: bool,
     pub turbo: bool,
+    pub precision: bool,
     pub rename: Option<RenameState>,
     pub quick_add: Option<QuickAddState>,
+    pub quick_next: Option<QuickNextState>,
+    pub quick_next_rect: egui::Rect,
     pub palette_drag: Option<NodeKind>,
+    pub palette_rect: egui::Rect,
+    pub palette_drop_active: bool,
     pub right_tab: RightTab,
     pub left_filter: String,
     pub issues: Vec<Issue>,
+    pub overlaps: Vec<crate::routing::Overlap>,
     pub toasts: Vec<Toast>,
     pub show_help: bool,
     pub show_about: bool,
@@ -128,6 +142,7 @@ pub struct App {
     pub recovery: Option<Recovery>,
     pub canvas_rect: egui::Rect,
     pub frame_ms: f32,
+    pub backdrop_blur: Option<Arc<crate::backdrop::BackdropBlur>>,
     pub shot: Option<ShotState>,
     pub png_export: Option<PngExport>,
     pub light_export: bool,
@@ -151,7 +166,13 @@ impl App {
     ) -> Self {
         apply_style(&cc.egui_ctx);
         let cfg = io::load_config();
-        Self::from_config(&cc.egui_ctx, cfg, shot_path, export_png, true)
+        let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_png, true);
+        app.backdrop_blur = cc.gl.as_ref().and_then(|gl| {
+            crate::backdrop::BackdropBlur::new(Arc::clone(gl))
+                .ok()
+                .map(Arc::new)
+        });
+        app
     }
 
     pub(crate) fn from_config(
@@ -175,12 +196,18 @@ impl App {
             snap: cfg.snap,
             grid: cfg.grid,
             turbo: false,
+            precision: cfg.precision,
             rename: None,
             quick_add: None,
+            quick_next: None,
+            quick_next_rect: egui::Rect::NOTHING,
             palette_drag: None,
+            palette_rect: egui::Rect::NOTHING,
+            palette_drop_active: false,
             right_tab: RightTab::Props,
             left_filter: String::new(),
             issues: Vec::new(),
+            overlaps: Vec::new(),
             toasts: Vec::new(),
             show_help: false,
             show_about: false,
@@ -196,6 +223,7 @@ impl App {
             recovery: None,
             canvas_rect: egui::Rect::NOTHING,
             frame_ms: 16.0,
+            backdrop_blur: None,
             shot: shot_path.map(|path| ShotState {
                 path,
                 frames: 0,
@@ -252,6 +280,7 @@ impl App {
             autosave: self.autosave,
             grid: self.grid,
             snap: self.snap,
+            precision: self.precision,
         };
         io::save_config(&cfg);
     }
@@ -315,6 +344,8 @@ impl App {
         } else {
             self.toast("Nada para desfazer.", ToastKind::Info);
         }
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
     }
 
     pub fn redo(&mut self) {
@@ -330,6 +361,8 @@ impl App {
         } else {
             self.toast("Nada para refazer.", ToastKind::Info);
         }
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
     }
 
     pub fn place_node(&mut self, kind: NodeKind, world: Pos2) {
@@ -367,10 +400,71 @@ impl App {
             return;
         }
         self.push_undo();
-        if let Some(fid) = self.docs[idx].diagram.add_flow(from, to, label) {
+        if let Some(fid) = self.docs[idx]
+            .diagram
+            .add_routed_flow(from, to, label, self.precision)
+        {
             self.selected_flow = Some(fid);
             self.selection.clear();
         }
+    }
+
+    /// Creates a new element connected from `source`, aligned to the source's
+    /// centre line and placed in the nearest free position along that ruler.
+    /// Element and arrow share a single undo step.
+    pub fn create_successor(&mut self, source: Id, kind: NodeKind) {
+        let idx = self.active;
+        let Some(source_rect) = self.docs[idx].diagram.node(source).map(Node::rect) else {
+            self.quick_next = None;
+            self.quick_next_rect = egui::Rect::NOTHING;
+            return;
+        };
+        let size = kind.default_size();
+        let Some(placement) =
+            routing::best_aligned_placement(&self.docs[idx].diagram, source, size)
+        else {
+            return;
+        };
+        let top_left = placement.top_left;
+        let name = self.docs[idx].diagram.default_name(kind);
+        let center = top_left + size * 0.5;
+        let lane = self.docs[idx].diagram.lane_at(center.y).map(|lane| lane.id);
+        self.push_undo();
+        let diagram = &mut self.docs[idx].diagram;
+        let new_id = diagram.alloc_id();
+        diagram.nodes.push(Node {
+            id: new_id,
+            kind,
+            name,
+            desc: String::new(),
+            x: top_left.x,
+            y: top_left.y,
+            w: size.x,
+            h: size.y,
+            lane,
+            fill: None,
+        });
+        // The contextual creation flow always uses the planned clean route;
+        // element and arrow are still one single undo step.
+        let flow_id = diagram.alloc_id();
+        let mut flow = Flow::new(flow_id, source, new_id, "");
+        if !placement
+            .route
+            .matches_auto(source_rect, egui::Rect::from_min_size(top_left, size))
+        {
+            flow.set_route(&placement.route);
+        }
+        diagram.flows.push(flow);
+        self.selection.clear();
+        self.selection.insert(new_id);
+        self.selected_flow = None;
+        self.tool = Tool::Select;
+        self.connect_from = None;
+        self.quick_add = None;
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
+        self.palette_drag = None;
+        self.rename = None;
     }
 
     pub fn start_rename(&mut self, id: Id) {
@@ -384,6 +478,8 @@ impl App {
             self.selection.clear();
             self.selection.insert(id);
             self.selected_flow = None;
+            self.quick_next = None;
+            self.quick_next_rect = egui::Rect::NOTHING;
         }
     }
 
@@ -402,6 +498,8 @@ impl App {
             self.docs[idx].diagram.remove_flow(fid);
         }
         self.selection.clear();
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
     }
 
     pub fn duplicate_selection(&mut self) {
@@ -424,17 +522,24 @@ impl App {
             }
         }
         let flows: Vec<Flow> = self.docs[idx].diagram.flows.clone();
+        let shift = vec2(24.0, 24.0);
         for f in flows {
             let a = map.iter().find(|(o, _)| *o == f.from).map(|(_, n)| *n);
             let b = map.iter().find(|(o, _)| *o == f.to).map(|(_, n)| *n);
             if let (Some(a), Some(b)) = (a, b) {
                 let fid = self.docs[idx].diagram.alloc_id();
-                self.docs[idx].diagram.flows.push(Flow {
-                    id: fid,
-                    from: a,
-                    to: b,
-                    label: f.label.clone(),
-                });
+                let mut copy = Flow::new(fid, a, b, &f.label);
+                copy.from_port = f.from_port;
+                copy.to_port = f.to_port;
+                copy.waypoints = f
+                    .waypoints
+                    .iter()
+                    .map(|p| RoutePoint {
+                        x: p.x + shift.x,
+                        y: p.y + shift.y,
+                    })
+                    .collect();
+                self.docs[idx].diagram.flows.push(copy);
             }
         }
         self.selection = map.iter().map(|(_, n)| *n).collect();
@@ -511,6 +616,8 @@ impl App {
         self.selected_flow = None;
         self.tool = Tool::Select;
         self.connect_from = None;
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
         self.needs_fit = true;
         self.right_tab = RightTab::Props;
     }
@@ -554,6 +661,8 @@ impl App {
             self.active = i;
             self.selection.clear();
             self.selected_flow = None;
+            self.quick_next = None;
+            self.quick_next_rect = egui::Rect::NOTHING;
             self.needs_fit = true;
             return;
         }
@@ -573,6 +682,8 @@ impl App {
                 self.selected_flow = None;
                 self.tool = Tool::Select;
                 self.connect_from = None;
+                self.quick_next = None;
+                self.quick_next_rect = egui::Rect::NOTHING;
                 self.needs_fit = true;
                 self.right_tab = RightTab::Props;
                 self.add_recent(&path);
@@ -616,6 +727,8 @@ impl App {
         }
         self.selection.clear();
         self.selected_flow = None;
+        self.quick_next = None;
+        self.quick_next_rect = egui::Rect::NOTHING;
         self.needs_fit = true;
     }
 
@@ -1075,9 +1188,17 @@ impl App {
         if act_esc {
             self.tool = Tool::Select;
             self.connect_from = None;
-            self.drag = None;
+            if let Some(
+                DragState::Move { snapshot, .. } | DragState::FlowSegment { snapshot, .. },
+            ) = self.drag.take()
+            {
+                self.docs[self.active].diagram = snapshot;
+            }
             self.quick_add = None;
+            self.quick_next = None;
+            self.quick_next_rect = egui::Rect::NOTHING;
             self.palette_drag = None;
+            self.palette_drop_active = false;
             self.rename = None;
         }
         if nudge != egui::Vec2::ZERO && !self.selection.is_empty() && self.rename.is_none() {
@@ -1113,6 +1234,7 @@ impl App {
         self.autosave_tick();
 
         self.issues = self.docs[self.active].diagram.validate();
+        self.overlaps = self.docs[self.active].diagram.overlaps();
 
         if self.chrome_hidden {
             egui::CentralPanel::default()
@@ -1159,6 +1281,13 @@ impl App {
 
         self.overlays(ctx);
         self.windows(ctx);
+
+        // Repaint continuously only while a drag is in progress (for live
+        // alignment guides, route handles and the palette-drop blur). Idle
+        // editing keeps the low-CPU repaint-on-demand behaviour.
+        if self.drag.is_some() || self.palette_drop_active {
+            ctx.request_repaint();
+        }
 
         if self
             .toasts
