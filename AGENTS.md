@@ -23,8 +23,9 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 
 ## 2. Regras de ouro (não negociáveis)
 
-1. **Alterações só dentro de `app/`.** O restante da pasta de trabalho do Craft Anything
-   é evidência somente leitura (`craft.json`, `feed.json`, `inbox/`, `checks/`…).
+1. **Alterações só dentro deste repositório.** O projeto fica em
+   `C:\opencode\gutoflow-modeler`, com o repositório git na raiz. As pastas vizinhas de
+   `C:\opencode\` pertencem a outros projetos e não devem ser tocadas.
 2. **Clean room:** nunca abra, liste, leia, execute nem descompile o Bizagi Modeler
    original (`...\Programs\Bizagi\Bizagi Modeler\`) nem a pasta dele. A tela foi
    reconstruída a partir do pedido da pessoa e de práticas usuais de BPMN.
@@ -60,7 +61,7 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
    terceiros (muito menos do Bizagi) sem licença e registro; os ícones atuais são
    desenhados por código.
 
-## 3. Comandos (executar na pasta `app/`)
+## 3. Comandos (executar na raiz do repositório, `C:\opencode\gutoflow-modeler`)
 
 ```powershell
 cargo run                              # abre o app (build debug)
@@ -254,7 +255,9 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 
 ## 10. Git e fluxo de trabalho
 
-- O repositório git fica em `app/` (branch `main`), com um commit inicial limpo.
+- O repositório git fica na raiz do projeto (`C:\opencode\gutoflow-modeler`), branch
+  `main`, com o remote `origin` em <https://github.com/ItsGlutos/gutoflow-modeler> e um
+  commit inicial limpo.
 - Antes de começar: `git status` limpo e `scripts\check.ps1` passando.
 - Crie uma branch por mudança (`feat/...`, `fix/...`, `docs/...`) e commits pequenos em
   Conventional Commits (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`, `refactor:`).
@@ -322,4 +325,4 @@ O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP
 - [ ] Se mudou dependências, `scripts\third-party.ps1` foi rodado e
       `THIRD_PARTY_NOTICES.md` está atualizado; nenhum arquivo de terceiros entrou sem
       licença compatível e registro de origem.
-- [ ] Nenhum arquivo fora de `app/` foi tocado.
+- [ ] Nenhum arquivo fora deste repositório foi tocado.

@@ -11,7 +11,7 @@
       5. target\debug\gutoflow-modeler.exe --screenshot shots\check.png
                                           (abre o app de verdade e confere a captura)
 
-    Uso (na pasta app/):
+    Uso (na raiz do repositório):
         powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 
     Código de saída 0 = tudo certo. Rode antes de cada commit.

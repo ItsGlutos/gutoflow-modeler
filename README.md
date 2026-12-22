@@ -70,7 +70,7 @@ A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
 Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 
 ```powershell
-cd app
+cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
 cargo test                     # roda os 14 testes automáticos
@@ -106,7 +106,7 @@ Opções de linha de comando:
 ## Estrutura do projeto
 
 ```
-app/
+gutoflow-modeler/
 ├─ Cargo.toml, Cargo.lock      dependências fixadas
 ├─ LICENSE                     código sob licença MIT (Copyright 2026 ItsGlutos)
 ├─ LICENSE-DOCS.md             documentação sob CC BY 4.0, com o texto legal em português

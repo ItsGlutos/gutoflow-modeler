@@ -18,6 +18,11 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - **Repositório público:** <https://github.com/ItsGlutos/gutoflow-modeler>, com o código
   sob MIT e a documentação sob CC BY 4.0.
 
+### Mudado
+
+- Projeto movido para `C:\opencode\gutoflow-modeler`, agora com o repositório git na
+  raiz (antes o código ficava numa subpasta `app`); comandos e guias atualizados.
+
 ## [0.2.0] — 21/12/2026
 
 ### Mudado
