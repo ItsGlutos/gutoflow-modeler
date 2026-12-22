@@ -56,24 +56,29 @@ documentação é livre sob CC BY 4.0. O código público fica em
 
 | Ação | O que grava | Onde fica |
 | --- | --- | --- |
-| **Salvar** (Ctrl+S) | Projeto nativo `.gflow` (JSON legível) | No arquivo aberto; na primeira vez pergunta onde salvar |
+| **Salvar** (Ctrl+S) | Projeto nativo `.bpm` (JSON legível) | No arquivo aberto; na primeira vez pergunta onde salvar |
 | **Salvar como** (Ctrl+Shift+S) | Projeto novo em outro nome ou pasta | Onde a pessoa escolher |
 | **Salvar uma cópia** | Um projeto extra sem trocar o arquivo atual | Onde a pessoa escolher |
 | **Guardar versão** | Cópia interna no histórico da aba (até 12 versões) | Dentro do programa, em "Histórico" |
-| **Autosave** | Cópia de recuperação a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.gflow` |
+| **Autosave** | Cópia de recuperação a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
+| **Exportar → Projeto GutoFlow** | Cópia editável em `.gflow` (JSON legível) | Onde a pessoa escolher |
 | **Exportar → BPMN 2.0** | `.bpmn` com diagrama (DI), abre em outras ferramentas BPMN | Onde a pessoa escolher |
 | **Exportar → SVG** | Imagem vetorial `.svg` | Onde a pessoa escolher |
 | **Exportar → PNG** | Imagem `.png` limpa, só o diagrama | Onde a pessoa escolher |
+| **Exportar → JPG** | Imagem `.jpg` leve, só o diagrama | Onde a pessoa escolher |
+| **Exportar → PDF** | Documento `.pdf` vetorial de uma página, pronto para imprimir | Onde a pessoa escolher |
 | **Exportar → CSV** | Planilha `.csv` (UTF-8 com BOM) dos elementos | Onde a pessoa escolher |
-| **Abrir** (Ctrl+O) | `.gflow`, `.fluxo` (versão anterior) e `.bpmn` | — |
+| **Abrir** (Ctrl+O) | `.bpm`, `.gflow` (versão 0.2), `.fluxo` (versão 0.1) e `.bpmn` | — |
 
 **Segurança na gravação:** antes de sobrescrever, o arquivo anterior vira
-`nome.gflow.bak`; a escrita é feita num arquivo temporário e só depois renomeada.
+`nome.bpm.bak`; a escrita é feita num arquivo temporário e só depois renomeada.
 Se o programa fechar sem salvar, a próxima abertura oferece recuperar o autosave.
 
-**Compatibilidade:** projetos `.fluxo` e autosaves gravados pela versão 0.1
-(Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo. Preferências antigas são
-migradas na primeira execução.
+**Compatibilidade:** projetos `.gflow` da versão 0.2 e `.fluxo` da versão 0.1
+(Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo, assim como os autosaves
+antigos (`autosave.gflow` e `autosave.fluxo`). Preferências antigas são migradas na
+primeira execução. A extensão `.bpm` é o formato próprio do GutoFlow Modeler (JSON
+legível), não o formato binário de outra ferramenta.
 
 ## Como usar
 
@@ -91,7 +96,8 @@ migradas na primeira execução.
 5. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
    **Verificar**. Com a **Precisão** ligada, os **!** vermelhos no quadro apontam cada seta
    que passa por um elemento ou cruza perpendicularmente outra seta.
-6. Salve com **Ctrl+S** (ou use **Exportar** para gerar BPMN, SVG, PNG ou CSV).
+6. Salve com **Ctrl+S** em `.bpm` (ou use **Exportar** para gerar `.gflow`, BPMN, SVG,
+   PNG, JPG, PDF ou CSV).
 
 A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
 
@@ -103,7 +109,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 34 testes automáticos
+cargo test                     # roda os 35 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
@@ -118,6 +124,8 @@ Opções de linha de comando:
 | --- | --- |
 | `--screenshot <arquivo.png>` | Abre a janela sem roubar o foco, desenha ~120 quadros, salva a captura e sai. |
 | `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai (usado em testes). |
+| `--export-jpg <arquivo.jpg>` | Exporta só o diagrama de exemplo em JPEG, em fundo claro, e sai. |
+| `--export-pdf <arquivo.pdf>` | Exporta só o diagrama de exemplo em PDF vetorial de uma página e sai. |
 
 ```powershell
 .\target\debug\gutoflow-modeler.exe --screenshot shots\now.png
@@ -127,10 +135,10 @@ Opções de linha de comando:
 
 | O que | Caminho |
 | --- | --- |
-| Projetos | Onde a pessoa salvar (extensão `.gflow`) |
-| Cópia de segurança | `nome.gflow.bak`, ao lado do projeto |
+| Projetos | Onde a pessoa salvar (extensão `.bpm`) |
+| Cópia de segurança | `nome.bpm.bak`, ao lado do projeto |
 | Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` |
-| Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.gflow` |
+| Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
 | Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
 
 ## Estrutura do projeto
@@ -151,7 +159,7 @@ gutoflow-modeler/
    ├─ main.rs                  janela, ícone, argumentos de linha de comando
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
-   ├─ io.rs                    projetos .gflow/.fluxo, BPMN 2.0, SVG, PNG, CSV, config, autosave
+    ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
    ├─ canvas.rs                quadro: zoom, desenho, seleção, arrastar, conectar, minimapa
    ├─ routing.rs               rotas ortogonais, Precisão, alinhamento e sobreposições
    ├─ backdrop.rs              blur real da paleta durante a exclusão por arraste

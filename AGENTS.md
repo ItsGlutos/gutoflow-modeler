@@ -10,8 +10,9 @@ quebrar e quais são as armadilhas conhecidas.
 ## 1. Em uma frase
 
 Editor de processos **BPMN 2.0** para desktop em **Rust + eframe/egui 0.31**, com
-interface em português, executável único, sem rede, com projeto nativo `.gflow`,
-exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e histórico de versões.
+interface em português, executável único, sem rede, com projeto nativo `.bpm`,
+exportação para `.gflow` / BPMN 2.0 / SVG / PNG / JPG / PDF / CSV, autosave,
+recuperação e histórico de versões.
 
 - Versão atual: **0.2.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
@@ -38,12 +39,16 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
      `with_activate_ignoring_other_apps(false)` (veja `src/main.rs`);
    - desenha ~120 quadros (`ShotState.frames >= 120`), pede a captura, salva o PNG e sai;
    - uma captura em branco ou um app que não fecha contam como falha.
-   - `--export-png <arquivo.png>` é outro modo assistido (exporta só o diagrama, fundo claro).
+   - `--export-png <arquivo.png>`, `--export-jpg <arquivo.jpg>` são outros modos assistidos
+     (exportam só o diagrama, fundo claro); `--export-pdf <arquivo.pdf>` exporta o
+     diagrama de exemplo em PDF vetorial e sai sem abrir janela.
 5. **Textos vistos pela pessoa são em português do Brasil**, com voz direta e sem
    jargão técnico (o menu "Ajuda → Atalhos e dicas" é o tom de referência).
-6. **Compatibilidade de arquivos:** tudo o que a versão 0.1 gravava (`.fluxo`, formato
-   `fluxo-modeler`, `%APPDATA%\FluxoModeler\`) tem de continuar abrindo. Não renomeie
-   nem apague os caminhos "legacy" em `io.rs`.
+6. **Compatibilidade de arquivos:** o projeto nativo novo usa `.bpm`, mas tudo o que as
+   versões 0.2 (`.gflow`) e 0.1 (`.fluxo`, formato `fluxo-modeler`,
+   `%APPDATA%\FluxoModeler\`) gravavam tem de continuar abrindo, inclusive autosaves
+   (`autosave.gflow`, `autosave.fluxo`). Não renomeie nem apague os caminhos "legacy" em
+   `io.rs`.
 7. **Portão de qualidade:** antes de considerar qualquer mudança pronta, rode
    `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
    "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
@@ -66,7 +71,7 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 34 testes automáticos
+cargo test                             # 35 testes automáticos
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
 cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
@@ -86,11 +91,11 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 
 | Arquivo | Responsabilidade | Pontos de entrada importantes |
 | --- | --- | --- |
-| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` |
+| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` (`--screenshot`, `--export-png`, `--export-jpg`, `--export-pdf`) |
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `handle_shortcuts` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
-| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_csv`, `save_png`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
@@ -122,9 +127,10 @@ necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
 
 ## 5. Formatos e compatibilidade de dados
 
-### Projeto nativo (`.gflow`)
+### Projeto nativo (`.bpm`, formato `gutoflow-modeler`)
 
-JSON legível gravado por `save_project`:
+JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.gflow`.
+`.bpm` aqui é o formato próprio do GutoFlow Modeler, não um binário de terceiros.
 
 ```json
 {
@@ -147,7 +153,8 @@ JSON legível gravado por `save_project`:
 | --- | --- | --- |
 | `PROJECT_FORMAT` | `gutoflow-modeler` | gravado nos arquivos novos |
 | `LEGACY_PROJECT_FORMAT` | `fluxo-modeler` | aceito na leitura (versão 0.1) |
-| `PROJECT_EXT` | `gflow` | extensão padrão ao salvar |
+| `PROJECT_EXT` | `bpm` | extensão padrão ao criar, salvar, salvar como e salvar cópia |
+| `GFLOW_EXT` | `gflow` | extensão da versão 0.2; aceita ao abrir e usada em Exportar → Projeto GutoFlow |
 | `LEGACY_PROJECT_EXT` | `fluxo` | aceita em `open_any` e no filtro de abertura |
 | `PROJECT_VERSION` | `1` | estrutura do diagrama não mudou na 0.2.0 |
 
@@ -155,28 +162,37 @@ JSON legível gravado por `save_project`:
   `#[serde(default)]` e só são gravados quando há trajeto ajustado/roteado; arquivos
   antigos sem eles abrem com rota automática. `Flow::new` inicializa tudo vazio/`None`.
 - `open_any` decide pelo conteúdo/extensão: `bpmn`/`xml` → `import_bpmn`;
-  `gflow`/`fluxo`/`json` → `load_project`; outra extensão tenta projeto e depois BPMN.
+  `bpm`/`gflow`/`fluxo`/`json` → `load_project`; outra extensão tenta projeto e depois BPMN.
 - `write_atomic` copia o arquivo existente para `nome.ext.bak`, grava em `nome.ext.tmp`
   e renomeia por cima. Use-o em toda gravação de arquivo do usuário.
-- Projetos `.fluxo` abertos continuam associados ao caminho antigo; ao salvar, o conteúdo
-  passa a ser gravado no formato novo (`gutoflow-modeler`) no mesmo arquivo.
+- Projetos `.gflow`/`.fluxo` abertos continuam associados ao caminho antigo; ao salvar, o
+  conteúdo passa a ser gravado no formato novo (`gutoflow-modeler`) no mesmo arquivo.
 - **Se mudar a estrutura do `Diagram`**, adicione `#[serde(default)]` nos campos novos,
   aceite ler as versões anteriores e escreva um teste de ida e volta em `io.rs::tests`.
 
 ### Exportações
 
+- **Projeto `.gflow`** (`ExportKind::Gflow`): usa o mesmo `save_project` do projeto nativo,
+  com cópia `.bak`; é uma exportação independente e não troca o arquivo atual.
 - **BPMN 2.0** (`export_bpmn` / `import_bpmn`): grava `collaboration` + `process` +
   `laneSet` + nós + `sequenceFlow` + `BPMNDiagram` (shapes e edges); `targetNamespace`
   `http://gutoflow.local/bpmn`. A importação lê processo, raias, nós, fluxos e o DI
   quando existe (inclusive os `waypoint` de cada `BPMNEdge`, que viram `waypoints` e portas
   do fluxo); sem DI, distribui os elementos automaticamente e cria uma raia padrão.
-  Arquivos BPMN importados abrem como aba **não salva** (Ctrl+S pergunta o destino `.gflow`).
+  Arquivos BPMN importados abrem como aba **não salva** (Ctrl+S pergunta o destino `.bpm`).
 - **SVG** (`export_svg`): desenho vetorial próprio, fundo claro, fontes Segoe UI/Arial.
   Usa `Diagram::flow_points`, portanto já segue trajetos ajustados. Não usa o pintor do
-  egui; se criar um tipo de elemento novo, atualize também o SVG.
-- **PNG** (`export` + `PngExport` + `save_png`): esconde a interface, ajusta a vista limpa
+  egui; se criar um tipo de elemento novo, atualize também o SVG e o PDF.
+- **PNG/JPG** (`export` + `ImageExport` + `save_png`/`save_jpg`): esconde a interface,
+  ajusta a vista limpa
   (`fit_clean`), espera o layout assentar (estágios 1–3 em `App::frame`) e pede uma captura
-  do viewport. O mesmo mecanismo serve ao `--export-png`.
+  do viewport. O JPEG achata transparência sobre branco e usa qualidade 92. O mesmo
+  mecanismo serve ao `--export-png` e ao `--export-jpg`.
+- **PDF** (`export_pdf`): PDF 1.4 vetorial de uma página, desenhado sem dependências
+  externas com primitivas e as fontes padrão Helvetica/Helvetica-Bold com codificação
+  WinAnsi. Cobre os acentos do português (e outros caracteres WinAnsi; os demais viram
+  `?`), espelha o desenho do SVG e deve ser atualizado junto com ele quando surgir um tipo
+  novo.
 - **CSV** (`export_csv`): UTF-8 com BOM (`\u{feff}`), uma linha por elemento, abre no Excel.
 
 ### Dados do usuário (`io.rs`)
@@ -185,13 +201,15 @@ JSON legível gravado por `save_project`:
 | --- | --- |
 | `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
 | `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision`, `theme` |
-| `autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — gravado a cada 20 s se houver alterações |
+| `autosave_path()` | `...\GutoFlowModeler\autosave.bpm` — gravado a cada 20 s se houver alterações |
+| `previous_autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — autosave da versão 0.2, só recuperação |
 | `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
 | `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
 | `legacy_config_path()` | `...\FluxoModeler\config.json` — migrado para a pasta nova no primeiro uso |
 
-`load_autosave()` procura primeiro o autosave novo, depois o antigo, e aceita os dois
-identificadores de formato. `clear_autosave()` apaga os dois quando todas as abas estão salvas.
+`load_autosave()` procura nesta ordem: `autosave.bpm`, `autosave.gflow`, `autosave.fluxo`;
+aceita os dois identificadores de formato. `clear_autosave()` apaga os três quando todas as
+abas estão salvas.
 
 ## 6. Interface e comportamento
 
@@ -199,7 +217,7 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   egui e o tema ativo no contexto; toda a paleta está em `PALETTE_DARK`/`PALETTE_LIGHT` no
   topo de `ui.rs`. O botão da barra superior e **Ctrl+Shift+L** chamam `App::toggle_theme`,
   que salva `theme` em `config.json` sem tocar no diagrama. `config.json` antigo sem esse
-  campo abre no escuro. A exportação PNG continua sempre limpa e clara
+  campo abre no escuro. A exportação PNG/JPG continua sempre limpa e clara
   (`light_export`), independentemente do tema da interface; não use `light_export` para
   decidir cores temáticas nem esconda alças/portas no tema claro interativo.
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
@@ -295,11 +313,12 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 
 ## 8. Testes
 
-- `src/io.rs::tests` (6 testes): ida e volta do projeto `.gflow` (incluindo `.bak`,
-  rotas ajustadas e fallback por conteúdo), rotas personalizadas via `.gflow` e DI do BPMN,
-  compatibilidade com `.fluxo`/config/autosave antigos e rejeição
-  de formatos desconhecidos, BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos
-  inválidos, validação de regras.
+- `src/io.rs::tests` (7 testes): ida e volta do projeto `.bpm` (incluindo `.bak`,
+  rotas ajustadas e fallback por conteúdo) e exportação `.gflow` reabrindo, rotas
+  personalizadas via `.bpm` e DI do BPMN, compatibilidade com
+  `.gflow`/`.fluxo`/config/autosave antigos e rejeição de formatos desconhecidos,
+  BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos inválidos, JPEG real e
+  PDF com objetos/offsets válidos, validação de regras.
 - `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
@@ -382,7 +401,7 @@ a corrigir:
 | "Sobre o Fluxo", "Sair do Fluxo" | "Sobre o GutoFlow Modeler", "Sair do GutoFlow Modeler" | `panels.rs`, `overlays.rs` |
 | crate/bin `fluxo-modeler` 0.1.0 | `gutoflow-modeler` 0.2.0 | `Cargo.toml` |
 | formato `fluxo-modeler` | grava `gutoflow-modeler`, lê os dois | `io.rs` |
-| extensão `.fluxo` | grava `.gflow`, abre `.gflow`/`.fluxo`/`.bpmn` | `io.rs`, `app.rs` |
+| extensão `.fluxo` | projeto nativo grava `.bpm`, abre `.bpm`/`.gflow`/`.fluxo`/`.bpmn` | `io.rs`, `app.rs` |
 | `%APPDATA%\FluxoModeler` | `%APPDATA%\GutoFlowModeler`, com migração/fallback | `io.rs` |
 | `targetNamespace` `fluxo.local` | `gutoflow.local` | `io.rs` (`export_bpmn`) |
 
@@ -398,9 +417,12 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   fluxos reais da pessoa.
 - **Tamanho real dos fluxos:** o teste de carga usa 600 elementos; não se sabe o porte dos
   diagramas reais dela.
-- **Preferência de salvamento:** foram entregues `.gflow`, BPMN 2.0, SVG, PNG, CSV, cópia,
-  histórico e autosave. Ainda não há exportação em **PDF**, salvamento em **nuvem** nem
-  integração com SharePoint/Teams/Drive.
+- **Preferência de salvamento:** foram entregues projeto nativo `.bpm`, exportações
+  `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia, histórico e autosave. Ainda não há
+  salvamento em **nuvem** nem integração com SharePoint/Teams/Drive.
+- **Tipografia do PDF:** o PDF vetorial usa Helvetica/WinAnsi embutida nos leitores, o que
+  cobre o português; símbolos fora dessa tabela aparecem como `?` no PDF (nas imagens
+  PNG/JPG e no SVG as fontes do sistema continuam sendo usadas).
 - **Abrir arquivo por duplo clique / "Abrir com":** não há instalador nem associação de
   extensão no Windows; o app abre pela linha de comando ou pelo diálogo Abrir (e aceita
   arquivos arrastados para a janela).

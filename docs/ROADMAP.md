@@ -7,8 +7,8 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 
 1. Pedir para a pessoa abrir um fluxo real dela, usar por alguns minutos e contar o que
    sentiu falta, o que ficou confuso e o que foi mais lento que o esperado.
-2. Perguntar quais das opções de salvar ela realmente usa (`.gflow`, BPMN, SVG, PNG, CSV,
-   cópia, versões, autosave) e se precisa de PDF ou nuvem.
+2. Perguntar quais das opções de salvar e exportar ela realmente usa (`.bpm`, `.gflow`,
+   BPMN, SVG, PNG, JPG, PDF, CSV, cópia, versões, autosave) e se precisa de nuvem.
 3. Perguntar o tamanho típico dos diagramas (dezenas ou centenas de elementos) para
    calibrar o modo turbo e os testes de carga.
 
@@ -19,11 +19,10 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   <https://github.com/ItsGlutos/gutoflow-modeler>. Falta divulgar, decidir se o titular
   fica como "ItsGlutos" ou com nome completo/instituição e lançar a primeira versão no
   Releases junto com o instalador.
-- **Exportar em PDF:** gerar um PDF vetorial de uma página a partir do mesmo desenho do
-  SVG (sem dependências pesadas, se possível) e oferecer em Exportar.
-- **Abrir por duplo clique (Windows):** associar `.gflow`/`.fluxo` ao executável, aceitar
-  o caminho do arquivo como argumento posicional na linha de comando e embutir um ícone
-  no `.exe` (recurso do Windows) + instalador simples.
+- **Abrir por duplo clique (Windows):** associar `.bpm` (e, por compatibilidade,
+  `.gflow`/`.fluxo`) ao executável, aceitar o caminho do arquivo como argumento
+  posicional na linha de comando e embutir um ícone no `.exe` (recurso do Windows) +
+  instalador simples.
 - **Salvar em nuvem:** OneDrive/SharePoint ou Google Drive (exigem autenticação e rede;
   só fazer se a pessoa pedir).
 - **Fluxo de aprovação visual:** já existe o painel Verificar; acrescentar sugestões de
