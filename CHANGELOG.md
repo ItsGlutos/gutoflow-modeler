@@ -31,14 +31,15 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   reto. Arrastar um trecho muda sua trajetória mantendo segmentos retos e ângulos de
   90°, com as pontas presas aos elementos. O trajeto fica guardado no projeto e pode
   ser redefinido para o automático no painel de propriedades.
-- **Modo Precisão:** botão entre **Encaixar** e **Modo turbo**. As novas conexões
-  criadas com ele ativo recebem uma rota que prefere evitar elementos e outras setas,
-  passando pela régua de encaixe e respeitando as raias. Ativar ou desativar o modo
-  nunca altera setas já existentes.
-- **Alertas de sobreposição:** cada sobreposição entre uma seta e um elemento, ou
-  entre duas setas, ganha seu próprio **!** vermelho ao lado do trecho afetado — uma
-  exclamação por sobreposição, não por elemento. O exemplo embutido já mostra dois
-  alertas em setas antigas que se cruzam.
+- **Modo Precisão:** botão entre **Encaixar** e **Modo turbo**. Ligado, replaneja as
+  conexões existentes e novas que cruzam elementos ou que se cruzam perpendicularmente
+  com outras setas, respeitando a régua de encaixe e as raias. O replanejamento ao
+  ativar é um passo de desfazer; desligado, oculta os alertas e novas setas voltam à
+  rota automática.
+- **Alertas de sobreposição:** com a Precisão ligada, cada seta que atravessa um elemento
+  ou cruza outra seta em ângulo reto ganha um **!** vermelho ao lado do trecho — uma
+  exclamação por conflito, não por elemento. Sobreposições no mesmo eixo
+  (horizontal × horizontal ou vertical × vertical) e encostos sem cruzamento são ignorados.
 - **Régua de alinhamento magnética:** ao mover elementos, centros e bordas se alinham
   aos elementos próximos com guias tracejadas; a mesma régua posiciona os novos
   elementos criados pelo clique.
@@ -62,6 +63,15 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   raiz (antes o código ficava numa subpasta `app`); comandos e guias atualizados.
 - Textos de ajuda e dicas passam a falar em **bolinhas de conexão** e **alça do trecho**,
   sem depender da cor antiga.
+
+### Corrigido
+
+- A **Precisão** agora pode ser desligada de fato: com o botão desativado, nenhum **!**
+  aparece e as novas setas usam a rota automática; com ele ativado, rotas antigas que
+  cruzam elementos ou outras setas também são recalculadas.
+- O **!** de cruzamento entre setas só aparece em cruzamentos perpendiculares
+  (vertical × horizontal ou horizontal × vertical); sobreposições no mesmo sentido
+  deixaram de ser sinalizadas.
 
 ## [0.2.0] — 21/12/2026
 

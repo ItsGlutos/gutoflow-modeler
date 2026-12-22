@@ -30,10 +30,13 @@ documentação é livre sob CC BY 4.0. O código público fica em
   selecione uma seta e arraste um trecho (ou a alça no meio dele) para mudar a
   trajetória, sempre com segmentos retos e ângulos de 90°. O rótulo (ex.: "Sim" / "Não")
   fica no painel de propriedades, junto da opção de redefinir o trajeto.
-- **Precisão e sobreposições:** o botão **Precisão**, entre **Encaixar** e **Modo turbo**,
-  faz as novas setas preferirem caminhos que não cruzam elementos nem outras setas. Setas
-  antigas sobrepostas não são alteradas: cada sobreposição recebe um **!** vermelho ao
-  lado do trecho, uma exclamação por sobreposição.
+- **Precisão e cruzamentos:** o botão **Precisão**, entre **Encaixar** e **Modo turbo**,
+  liga o roteamento que desvia elementos e cruzamentos perpendiculares entre setas
+  (horizontal × vertical). Ao ligar, as setas existentes com conflito são replanejadas;
+  ao desligar, os **!** vermelhos somem e novas setas voltam à rota automática. O **!**
+  aparece uma vez por seta dentro de um elemento ou por cruzamento perpendicular;
+  sobreposições no mesmo eixo (horizontal × horizontal ou vertical × vertical) não são
+  sinalizadas.
 - **Excluir pela paleta:** ao arrastar elementos do quadro para o menu lateral, ele fica
   desfocado e mostra o aviso vermelho **"Solte aqui para deletar"**; soltar ali exclui os
   elementos e suas conexões, com desfazer.
@@ -79,14 +82,15 @@ migradas na primeira execução.
    partir de** — ele já entra alinhado e conectado. Também é possível arrastar um tipo da
    paleta esquerda para o quadro (ou clicar nele e depois no quadro); duplo clique num
    espaço vazio abre a busca rápida.
-3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na barra. Se
-   quiser que as novas setas desviem de elementos e de outras setas, ative **Precisão**.
+3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na barra. Ative
+   **Precisão** para replanejar as setas que cruzam elementos ou outras setas em ângulo reto;
+   com ela desligada, novas setas usam a rota automática e nenhum alerta é exibido.
 4. Selecione uma seta e arraste um trecho para ajustar a trajetória. Os trechos continuam
    retos, com ângulos de 90°. Para excluir, arraste os elementos até a paleta e solte no
    aviso vermelho **"Solte aqui para deletar"**.
 5. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
-   **Verificar**. Os **!** vermelhos no quadro apontam cada sobreposição entre setas e
-   elementos — inclusive as que já existiam antes de ativar a Precisão.
+   **Verificar**. Com a **Precisão** ligada, os **!** vermelhos no quadro apontam cada seta
+   que passa por um elemento ou cruza perpendicularmente outra seta.
 6. Salve com **Ctrl+S** (ou use **Exportar** para gerar BPMN, SVG, PNG ou CSV).
 
 A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
@@ -99,7 +103,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 31 testes automáticos
+cargo test                     # roda os 34 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings

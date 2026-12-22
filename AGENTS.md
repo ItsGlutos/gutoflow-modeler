@@ -66,7 +66,7 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 31 testes automáticos
+cargo test                             # 34 testes automáticos
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
 cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
@@ -89,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` |
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `handle_shortcuts` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
-| `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
+| `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_csv`, `save_png`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
@@ -109,8 +109,9 @@ necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
 - `App.docs: Vec<Doc>` — uma aba por diagrama. `Doc` tem `diagram`, `path`, `dirty`,
   `undo: Vec<Diagram>`, `redo: Vec<Diagram>`, `versions: Vec<Version>` (máx. 12) e `saved_at`.
 - Estado de interface relevante em `App`: `precision` (preferência persistida, padrão
-  desligado), `quick_next`/`quick_next_rect` (janela de criação aberta), `palette_rect` e
-  `palette_drop_active` (alvo de exclusão), `overlaps` (recalculado por quadro) e
+  desligado; controla alertas, roteamento novo e replanejamento), `quick_next`/`quick_next_rect`
+  (janela de criação aberta), `palette_rect` e `palette_drop_active` (alvo de exclusão),
+  `overlaps` (recalculado por quadro somente com `precision` ligada; vazio caso contrário) e
   `backdrop_blur` (criado em `App::new` quando há contexto OpenGL).
 - `push_undo()` guarda um instantâneo antes de cada ação (limite de 100 passos) e marca
   `dirty`. `commit_edit(before)` é para edições contínuas de texto/campos e junta
@@ -205,9 +206,11 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
 - **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, **Precisão** (exatamente
-  entre Encaixar e Modo turbo), Modo turbo, zoom (− % +, Ajustar). Ferramentas da paleta
-  entram em modo "armado": clique no quadro coloca o elemento. `Encaixar` controla a grade
-  ao mover; a régua magnética de alinhamento atua junto com o arraste.
+  entre Encaixar e Modo turbo), Modo turbo, zoom (− % +, Ajustar). `Precisão` ligada
+  replaneja setas em conflito e mostra os **!**; desligada oculta os alertas e usa rotas
+  automáticas nas setas novas. Ferramentas da paleta entram em modo "armado": clique no
+  quadro coloca o elemento. `Encaixar` controla a grade ao mover; a régua magnética de
+  alinhamento atua junto com o arraste.
 - **Quadro (`canvas.rs`):**
   - `View { pan, zoom }`; zoom entre 0.2 e 3.0; roda do mouse rola, Ctrl+roda dá zoom,
     botão do meio (ou Espaço + arrastar) move a tela.
@@ -220,9 +223,10 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   - Clique simples em qualquer elemento abre a janela **Criar a partir de** (`quick_next`)
     com `routing::successor_kinds()` (11 tipos; nunca oferece um novo evento de início).
     Escolher um tipo chama `App::create_successor`: usa `routing::best_aligned_placement`
-    (mesma linha de centro, dentro de uma raia quando couber, livre e com rota de precisão)
-    e cria elemento + seta num único passo de desfazer. Arrastar em vez de clicar fecha a
-    janela e inicia o movimento normal.
+    (mesma linha de centro, dentro de uma raia quando couber, livre; com rota de precisão
+    somente se `precision` estiver ligada, senão rota automática) e cria elemento + seta
+    num único passo de desfazer. Arrastar em vez de clicar fecha a janela e inicia o
+    movimento normal.
   - Arrastar elementos até `palette_rect` ativa `palette_drop_active`: `overlays.rs` cobre
     a paleta com blur real (`backdrop.rs`, downsample 2× + box blur) ou véu fosco de
     reserva sem GL, e o cartão vermelho **"Solte aqui para deletar"**. Soltar ali remove os
@@ -235,11 +239,17 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
     oferece **Redefinir trajeto** (`Flow::clear_route`).
   - `Diagram::overlaps()`/`routing::find_overlaps` gera uma entrada por região de
     sobreposição: seta×elemento (trechos consecutivos dentro do mesmo elemento fundidos)
-    ou seta×seta (trecho colinear + curva encostada fundidos; cruzamentos separados viram
-    marcadores separados). `canvas.rs` desenha um **!** vermelho por entrada, com pequena
-    linha indicadora e deslocamento se marcadores coincidirem; invisível em exportação
-    limpa. `precision` só influencia `add_routed_flow` de conexões novas — nunca recalcula
-    rotas antigas, que passam a exibir os alertas se estiverem sobrepostas.
+    ou seta×seta somente em cruzamento perpendicular real (vertical×horizontal ou
+    horizontal×vertical, com o ponto no interior dos dois segmentos; sobreposições
+    colineares horizontal×horizontal ou vertical×vertical e encostos são ignoradas).
+    `canvas.rs` desenha um **!** vermelho por entrada, com pequena linha indicadora e
+    deslocamento se marcadores coincidirem; invisível com `precision` desligada e em
+    exportação limpa. `Diagram::apply_precision_routes`/`routing::reroute_for_precision`
+    recalcula somente setas envolvidas em conflito quando `precision` é ligada, ao abrir
+    um diagrama com ela já ligada e depois de mover, posicionar ou duplicar elementos;
+    ativar pelo botão vira um passo de desfazer. Novas conexões usam `add_routed_flow`
+    com `precision`. Desligar não desfaz rotas já calculadas, mas oculta os alertas e
+    devolve as setas novas à rota automática.
   - Durante `DragState::Move`, `routing::magnetic_alignment` encaixa centro/bordas na régua
     e `routing::alignment_guides` fornece as linhas tracejadas âmbar.
   - O rótulo da conexão (ex.: "Sim"/"Não") é desenhado no ponto médio da linha
@@ -262,14 +272,16 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 ## 7. Desempenho — o que já está feito e o que preservar
 
 - Culling no quadro; desenho simplificado em zoom baixo e no Modo turbo.
-- `validate()` e `Diagram::overlaps()` rodam uma vez por quadro em `App::frame`; o
+- `validate()` roda uma vez por quadro em `App::frame`; `Diagram::overlaps()` só roda
+  quando `precision` está ligada (com ela desligada `App.overlaps` fica vazio) e o
   roteamento visual (`flow_points`) é O(nós + fluxos). A checagem de sobreposições é
   O(fluxos² × segmentos + fluxos × nós) por quadro, mas o teste de carga de 600 elementos
   e 599 conexões segue bem abaixo do limite de 120 ms por quadro headless.
-- `routing::precision_route` só roda ao criar uma conexão/posicionar um sucessor (ou ao
-  redefinir explicitamente), nunca por quadro. Usa A* numa grade de Hanan formada pelas
-  bordas expandidas (`ROUTE_CLEARANCE = 24`) e stubs das portas, com penalidade alta para
-  cruzar setas existentes.
+- `routing::precision_route`/`reroute_for_precision` só rodam ao criar uma conexão,
+  posicionar um sucessor, ligar a Precisão ou após edições que mudam a geometria — nunca
+  por quadro. Usa A* numa grade de Hanan formada pelas bordas expandidas
+  (`ROUTE_CLEARANCE = 24`) e stubs das portas, com penalidade alta para cruzar setas
+  existentes perpendicularmente.
 - O blur da paleta só é calculado enquanto `palette_drop_active`; lê apenas a região da
   paleta, reduz para metade da resolução e aplica `image::imageops::fast_blur`, subindo
   de volta com filtro linear. Sem contexto GL (testes headless), o overlay usa véu fosco.
@@ -289,16 +301,19 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   de formatos desconhecidos, BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos
   inválidos, validação de regras.
 - `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
-  de segmento, Precisão evitando nós e setas existentes, contagem de uma exclamação por
-  sobreposição, fusão de trechos contíguos, posicionamento alinhado e imã de alinhamento.
-- `src/tests.rs` (15 testes): `Harness` dirige o `App::frame` real, sem janela, com
+  de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
+  de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
+  sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
+- `src/tests.rs` (18 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
   layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
   exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
   fechar com alterações não salvas, janela de criação + tile + alinhamento + seta + undo,
   fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
-  seta, Precisão afetando só setas novas, ímã de alinhamento, troca/persistência de tema e
-  o teste de carga. O `Harness` redireciona `APPDATA` para uma pasta temporária para que
+  seta, Precisão desligada ocultando alertas e usando rota automática, ativação
+  replanejando setas existentes com desfazer, exemplo embutido, abertura com Precisão já
+  ligada, ímã de alinhamento, troca/persistência de tema e o teste de carga. O `Harness`
+  redireciona `APPDATA` para uma pasta temporária para que
   cliques em preferências não alterem a configuração real de quem roda os testes.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
