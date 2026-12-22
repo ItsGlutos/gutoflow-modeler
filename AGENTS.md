@@ -241,6 +241,22 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 - Testes de arquivo usam `temp_dir("nome")` em `%TEMP%\gutoflow-modeler-tests-nome` e
   recriam a pasta a cada execução.
 
+### Skill REA (ferramenta de agente, opcional)
+
+- A skill de terceiros `reverse-engineer-anything` (REA — Reverse Engineer Anything) está
+  instalada **só neste projeto**, em `.opencode/skills/reverse-engineer-anything/`, e o
+  servidor MCP `rea` é registrado em `opencode.json` na raiz (`npx -y rea-agents@6.7.0 mcp`).
+- Origem e licença (MIT, morluto): `.opencode/skills/reverse-engineer-anything/SOURCE.md`
+  e `LICENSE`. É a cópia sem alterações do pacote npm `rea-agents@6.7.0`; a versão 6.7.0
+  foi escolhida porque o Node.js 24.22.0 instalado ainda não atende ao REA 7.x
+  (exige >= 24.22.1). Não há skill nem MCP `rea` na configuração global do OpenCode.
+- Ela serve para investigar artefatos, binários e páginas de terceiros — não é necessária
+  para o desenvolvimento normal do GutoFlow Modeler. Para atualizar, instale uma versão
+  mais nova do `rea-agents` (atualizando o Node.js se preciso), copie de novo
+  `skills/reverse-engineer-anything` e ajuste a versão em `opencode.json` e `SOURCE.md`.
+  Ao remover, apague `.opencode/skills/reverse-engineer-anything` e a entrada `rea` de
+  `opencode.json` (ou o próprio `opencode.json` se ficar vazio).
+
 ## 9. Estilo e qualidade
 
 - `cargo fmt` é obrigatório (sem discussão de estilo em revisão).
