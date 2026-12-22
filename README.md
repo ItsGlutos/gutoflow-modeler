@@ -19,9 +19,22 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Raias** com nome, altura ajustável e redistribuição automática dos elementos.
 - **Vários diagramas abertos em abas**, cada um com seu próprio desfazer/refazer.
 - **Edição direta no quadro:** arrastar, mover, selecionar em área, duplicar, renomear no
-  lugar (F2 ou duplo clique), setas do teclado, encaixe na grade e exclusão.
-- **Conexões** arrastando as bolinhas azuis ou pela ferramenta Conectar, com rótulo no
-  fluxo (ex.: "Sim" / "Não"); confira e edite o rótulo no painel de propriedades.
+  lugar (F2 ou duplo clique), setas do teclado, encaixe na grade, alinhamento magnético
+  com guias e exclusão — inclusive arrastando o elemento até a paleta.
+- **Criar a partir de qualquer elemento:** um clique abre uma janela com os próximos
+  tipos possíveis; a escolha cria o elemento já alinhado ao de origem, dentro de uma
+  raia quando couber, e ligado por uma seta automática.
+- **Conexões ajustáveis:** arraste as bolinhas azuis ou use **Conectar** para criar setas;
+  selecione uma seta e arraste um trecho (ou a alça azul no meio dele) para mudar a
+  trajetória, sempre com segmentos retos e ângulos de 90°. O rótulo (ex.: "Sim" / "Não")
+  fica no painel de propriedades, junto da opção de redefinir o trajeto.
+- **Precisão e sobreposições:** o botão **Precisão**, entre **Encaixar** e **Modo turbo**,
+  faz as novas setas preferirem caminhos que não cruzam elementos nem outras setas. Setas
+  antigas sobrepostas não são alteradas: cada sobreposição recebe um **!** vermelho ao
+  lado do trecho, uma exclamação por sobreposição.
+- **Excluir pela paleta:** ao arrastar elementos do quadro para o menu lateral, ele fica
+  desfocado e mostra o aviso vermelho **"Solte aqui para deletar"**; soltar ali exclui os
+  elementos e suas conexões, com desfazer.
 - **Painel de propriedades** do processo, das raias, dos elementos e das conexões.
 - **Verificação automática** de boas práticas: evento de início e fim, elementos soltos,
   decisões com duas saídas, conexões repetidas.
@@ -56,12 +69,19 @@ migradas na primeira execução.
 ## Como usar
 
 1. Abra o programa: ele já vem com o diagrama de exemplo **Processo de Compras**.
-2. Arraste um elemento da paleta esquerda para o quadro (ou clique nele e depois clique no
-   quadro). Duplo clique num espaço vazio abre a busca rápida de elementos.
-3. Ligue um elemento ao outro arrastando a bolinha azul, ou use **Conectar** na barra.
-4. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
-   **Verificar**.
-5. Salve com **Ctrl+S** (ou use **Exportar** para gerar BPMN, SVG, PNG ou CSV).
+2. Para continuar o fluxo, clique em um elemento e escolha o próximo na janela **Criar a
+   partir de** — ele já entra alinhado e conectado. Também é possível arrastar um tipo da
+   paleta esquerda para o quadro (ou clicar nele e depois no quadro); duplo clique num
+   espaço vazio abre a busca rápida.
+3. Ligue um elemento ao outro arrastando a bolinha azul, ou use **Conectar** na barra. Se
+   quiser que as novas setas desviem de elementos e de outras setas, ative **Precisão**.
+4. Selecione uma seta e arraste um trecho para ajustar a trajetória. Os trechos continuam
+   retos, com ângulos de 90°. Para excluir, arraste os elementos até a paleta e solte no
+   aviso vermelho **"Solte aqui para deletar"**.
+5. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
+   **Verificar**. Os **!** vermelhos no quadro apontam cada sobreposição entre setas e
+   elementos — inclusive as que já existiam antes de ativar a Precisão.
+6. Salve com **Ctrl+S** (ou use **Exportar** para gerar BPMN, SVG, PNG ou CSV).
 
 A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
 
@@ -73,7 +93,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 14 testes automáticos
+cargo test                     # roda os 30 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
@@ -123,6 +143,8 @@ gutoflow-modeler/
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
    ├─ io.rs                    projetos .gflow/.fluxo, BPMN 2.0, SVG, PNG, CSV, config, autosave
    ├─ canvas.rs                quadro: zoom, desenho, seleção, arrastar, conectar, minimapa
+   ├─ routing.rs               rotas ortogonais, Precisão, alinhamento e sobreposições
+   ├─ backdrop.rs              blur real da paleta durante a exclusão por arraste
    ├─ panels.rs                barra superior, abas, menus, barra de ferramentas, paleta, status
    ├─ props.rs                 painel direito: propriedades, verificação, histórico
    ├─ overlays.rs              diálogos, busca rápida, renomear, avisos, menus de contexto

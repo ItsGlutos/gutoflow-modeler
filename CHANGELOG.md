@@ -8,6 +8,35 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Criar a partir do elemento:** clicar em qualquer elemento do diagrama abre uma
+  janela com os 11 tipos que podem ser criados como próximo passo (todos, exceto um
+  novo evento de início). Ao escolher, o elemento entra na mesma linha de centro do
+  elemento clicado, dentro de uma raia quando couber, na posição livre mais próxima e
+  já ligado por uma seta ortogonal que desvia de elementos e setas existentes. A
+  criação inteira é um único passo de desfazer.
+- **Excluir arrastando para a paleta:** ao levar elementos do quadro até o menu
+  lateral, ele recebe um leve blur de verdade e mostra o aviso vermelho
+  **"Solte aqui para deletar"**. Soltar ali remove os elementos arrastados e as
+  conexões ligadas a eles; soltar no quadro continua movendo. A ação é reversível.
+- **Setas ajustáveis:** selecionar uma conexão mostra alças no meio de cada trecho
+  reto. Arrastar um trecho muda sua trajetória mantendo segmentos retos e ângulos de
+  90°, com as pontas presas aos elementos. O trajeto fica guardado no projeto e pode
+  ser redefinido para o automático no painel de propriedades.
+- **Modo Precisão:** botão entre **Encaixar** e **Modo turbo**. As novas conexões
+  criadas com ele ativo recebem uma rota que prefere evitar elementos e outras setas,
+  passando pela régua de encaixe e respeitando as raias. Ativar ou desativar o modo
+  nunca altera setas já existentes.
+- **Alertas de sobreposição:** cada sobreposição entre uma seta e um elemento, ou
+  entre duas setas, ganha seu próprio **!** vermelho ao lado do trecho afetado — uma
+  exclamação por sobreposição, não por elemento. O exemplo embutido já mostra dois
+  alertas em setas antigas que se cruzam.
+- **Régua de alinhamento magnética:** ao mover elementos, centros e bordas se alinham
+  aos elementos próximos com guias tracejadas; a mesma régua posiciona os novos
+  elementos criados pelo clique.
+- **Rotas persistentes e compatíveis:** trajetos ajustados e rotas de precisão são
+  gravados em `.gflow` e nos waypoints do BPMN 2.0 (DI), exportados em SVG/PNG e
+  reabrem iguais. Projetos e preferências antigos continuam abrindo; os novos campos
+  são opcionais e a preferência `precision` entra desligada por padrão.
 - **Licenças abertas de recurso educacional aberto (REA):** código sob MIT (`LICENSE`,
   campo `license` no `Cargo.toml` e linha SPDX nos arquivos de `src/` e `scripts/`),
   documentação sob CC BY 4.0 com o texto legal em português (`LICENSE-DOCS.md`) e avisos

@@ -66,7 +66,7 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 14 testes automáticos
+cargo test                             # 30 testes automáticos
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
 cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
@@ -88,11 +88,13 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` |
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `handle_shortcuts` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
+| `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_csv`, `save_png`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
+| `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, Salvar), `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
-| `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
+| `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
 | `ui.rs` | Tema e widgets | constantes de cor (`PANEL`, `TEXT`, `ACCENT`…), `apply_style`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
@@ -105,6 +107,10 @@ necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
 
 - `App.docs: Vec<Doc>` — uma aba por diagrama. `Doc` tem `diagram`, `path`, `dirty`,
   `undo: Vec<Diagram>`, `redo: Vec<Diagram>`, `versions: Vec<Version>` (máx. 12) e `saved_at`.
+- Estado de interface relevante em `App`: `precision` (preferência persistida, padrão
+  desligado), `quick_next`/`quick_next_rect` (janela de criação aberta), `palette_rect` e
+  `palette_drop_active` (alvo de exclusão), `overlaps` (recalculado por quadro) e
+  `backdrop_blur` (criado em `App::new` quando há contexto OpenGL).
 - `push_undo()` guarda um instantâneo antes de cada ação (limite de 100 passos) e marca
   `dirty`. `commit_edit(before)` é para edições contínuas de texto/campos e junta
   alterações feitas em menos de 700 ms num único passo de desfazer.
@@ -126,7 +132,9 @@ JSON legível gravado por `save_project`:
   "diagram": {
     "name": "...", "author": "...", "notes": "...",
     "nodes": [{ "id", "kind", "name", "desc", "x", "y", "w", "h", "lane", "fill" }],
-    "flows": [{ "id", "from", "to", "label" }],
+    "flows": [{ "id", "from", "to", "label",
+                "from_port": "Right", "to_port": "Left",
+                "waypoints": [{ "x": 140.0, "y": 130.0 }] }],
     "lanes": [{ "id", "name", "y", "h" }],
     "next_id": 42
   }
@@ -141,6 +149,9 @@ JSON legível gravado por `save_project`:
 | `LEGACY_PROJECT_EXT` | `fluxo` | aceita em `open_any` e no filtro de abertura |
 | `PROJECT_VERSION` | `1` | estrutura do diagrama não mudou na 0.2.0 |
 
+- `Flow.from_port`, `Flow.to_port` e `Flow.waypoints` são opcionais, têm
+  `#[serde(default)]` e só são gravados quando há trajeto ajustado/roteado; arquivos
+  antigos sem eles abrem com rota automática. `Flow::new` inicializa tudo vazio/`None`.
 - `open_any` decide pelo conteúdo/extensão: `bpmn`/`xml` → `import_bpmn`;
   `gflow`/`fluxo`/`json` → `load_project`; outra extensão tenta projeto e depois BPMN.
 - `write_atomic` copia o arquivo existente para `nome.ext.bak`, grava em `nome.ext.tmp`
@@ -155,10 +166,12 @@ JSON legível gravado por `save_project`:
 - **BPMN 2.0** (`export_bpmn` / `import_bpmn`): grava `collaboration` + `process` +
   `laneSet` + nós + `sequenceFlow` + `BPMNDiagram` (shapes e edges); `targetNamespace`
   `http://gutoflow.local/bpmn`. A importação lê processo, raias, nós, fluxos e o DI
-  quando existe; sem DI, distribui os elementos automaticamente e cria uma raia padrão.
+  quando existe (inclusive os `waypoint` de cada `BPMNEdge`, que viram `waypoints` e portas
+  do fluxo); sem DI, distribui os elementos automaticamente e cria uma raia padrão.
   Arquivos BPMN importados abrem como aba **não salva** (Ctrl+S pergunta o destino `.gflow`).
 - **SVG** (`export_svg`): desenho vetorial próprio, fundo claro, fontes Segoe UI/Arial.
-  Não usa o pintor do egui; se criar um tipo de elemento novo, atualize também o SVG.
+  Usa `Diagram::flow_points`, portanto já segue trajetos ajustados. Não usa o pintor do
+  egui; se criar um tipo de elemento novo, atualize também o SVG.
 - **PNG** (`export` + `PngExport` + `save_png`): esconde a interface, ajusta a vista limpa
   (`fit_clean`), espera o layout assentar (estágios 1–3 em `App::frame`) e pede uma captura
   do viewport. O mesmo mecanismo serve ao `--export-png`.
@@ -169,7 +182,7 @@ JSON legível gravado por `save_project`:
 | Constante/função | Caminho |
 | --- | --- |
 | `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
-| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap` |
+| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision` |
 | `autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — gravado a cada 20 s se houver alterações |
 | `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
 | `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
@@ -185,8 +198,10 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; Salvar.
-- **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, Modo turbo, zoom (− % +,
-  Ajustar). Ferramentas da paleta entram em modo "armado": clique no quadro coloca o elemento.
+- **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, **Precisão** (exatamente
+  entre Encaixar e Modo turbo), Modo turbo, zoom (− % +, Ajustar). Ferramentas da paleta
+  entram em modo "armado": clique no quadro coloca o elemento. `Encaixar` controla a grade
+  ao mover; a régua magnética de alinhamento atua junto com o arraste.
 - **Quadro (`canvas.rs`):**
   - `View { pan, zoom }`; zoom entre 0.2 e 3.0; roda do mouse rola, Ctrl+roda dá zoom,
     botão do meio (ou Espaço + arrastar) move a tela.
@@ -196,6 +211,31 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   - Arrastar elementos, seleção em área, setas para mover (Shift = mais rápido), F2 ou
     duplo clique para renomear no lugar, duplo clique no vazio abre a busca rápida de
     elementos, bolinhas azuis criam conexões, minimapa no canto inferior direito.
+  - Clique simples em qualquer elemento abre a janela **Criar a partir de** (`quick_next`)
+    com `routing::successor_kinds()` (11 tipos; nunca oferece um novo evento de início).
+    Escolher um tipo chama `App::create_successor`: usa `routing::best_aligned_placement`
+    (mesma linha de centro, dentro de uma raia quando couber, livre e com rota de precisão)
+    e cria elemento + seta num único passo de desfazer. Arrastar em vez de clicar fecha a
+    janela e inicia o movimento normal.
+  - Arrastar elementos até `palette_rect` ativa `palette_drop_active`: `overlays.rs` cobre
+    a paleta com blur real (`backdrop.rs`, downsample 2× + box blur) ou véu fosco de
+    reserva sem GL, e o cartão vermelho **"Solte aqui para deletar"**. Soltar ali remove os
+    elementos de `DragState::Move.orig` e todas as conexões ligadas a eles, com desfazer;
+    soltar em qualquer outro lugar mantém o comportamento antigo de mover.
+  - Selecionar uma conexão cria `DragState::FlowSegment`: o trajeto é materializado,
+    cada trecho mostra uma alça no ponto médio e arrastar um trecho chama
+    `routing::move_segment` (sempre ortogonal, com dog-legs para manter as portas presas).
+    `Flow::from_port`/`to_port`/`waypoints` guardam o resultado; o painel de propriedades
+    oferece **Redefinir trajeto** (`Flow::clear_route`).
+  - `Diagram::overlaps()`/`routing::find_overlaps` gera uma entrada por região de
+    sobreposição: seta×elemento (trechos consecutivos dentro do mesmo elemento fundidos)
+    ou seta×seta (trecho colinear + curva encostada fundidos; cruzamentos separados viram
+    marcadores separados). `canvas.rs` desenha um **!** vermelho por entrada, com pequena
+    linha indicadora e deslocamento se marcadores coincidirem; invisível em exportação
+    limpa. `precision` só influencia `add_routed_flow` de conexões novas — nunca recalcula
+    rotas antigas, que passam a exibir os alertas se estiverem sobrepostas.
+  - Durante `DragState::Move`, `routing::magnetic_alignment` encaixa centro/bordas na régua
+    e `routing::alignment_guides` fornece as linhas tracejadas âmbar.
   - O rótulo da conexão (ex.: "Sim"/"Não") é desenhado no ponto médio da linha
     (`io::flow_label_pos`) e editado pelo painel de propriedades.
 - **Painel direito:** Propriedades (processo, raias, elemento selecionado, conexão
@@ -207,15 +247,26 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 - **Fechamento:** aba ou janela com alterações não salvas pergunta antes (Salvar tudo e
   sair / Sair sem salvar / Cancelar). O fechamento da janela é cancelado com
   `ViewportCommand::CancelClose` até a pessoa decidir.
-- **Repintura sob demanda:** `App::frame` só chama `request_repaint_after` para avisos
-  temporários, autosave pendente, exportação PNG e captura. Não peça repintura contínua
-  sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
+- **Repintura sob demanda:** em repouso, `App::frame` só chama `request_repaint_after` para
+  avisos temporários, autosave pendente, exportação PNG e captura. Durante um arraste
+  (`drag.is_some()`) ou com `palette_drop_active`, pede repintura contínua para as guias,
+  alças e o blur responderem na hora; isso para assim que o botão é solto. Não peça
+  repintura contínua sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
 
 ## 7. Desempenho — o que já está feito e o que preservar
 
 - Culling no quadro; desenho simplificado em zoom baixo e no Modo turbo.
-- Roteamento de conexões e validação são O(nós + fluxos) por quadro e só rodam quando há
-  alteração relevante (`validate()` é chamado uma vez por quadro em `App::frame`).
+- `validate()` e `Diagram::overlaps()` rodam uma vez por quadro em `App::frame`; o
+  roteamento visual (`flow_points`) é O(nós + fluxos). A checagem de sobreposições é
+  O(fluxos² × segmentos + fluxos × nós) por quadro, mas o teste de carga de 600 elementos
+  e 599 conexões segue bem abaixo do limite de 120 ms por quadro headless.
+- `routing::precision_route` só roda ao criar uma conexão/posicionar um sucessor (ou ao
+  redefinir explicitamente), nunca por quadro. Usa A* numa grade de Hanan formada pelas
+  bordas expandidas (`ROUTE_CLEARANCE = 24`) e stubs das portas, com penalidade alta para
+  cruzar setas existentes.
+- O blur da paleta só é calculado enquanto `palette_drop_active`; lê apenas a região da
+  paleta, reduz para metade da resolução e aplica `image::imageops::fast_blur`, subindo
+  de volta com filtro linear. Sem contexto GL (testes headless), o overlay usa véu fosco.
 - `cargo build` já usa `opt-level = 1` no crate e `2` nas dependências; `release` usa
   `opt-level = 3` e LTO fino.
 - Teste de carga (`large_diagram_stays_responsive_and_consistent`): 600 elementos e 599
@@ -226,15 +277,21 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 
 ## 8. Testes
 
-- `src/io.rs::tests` (4 testes): ida e volta do projeto `.gflow` (incluindo `.bak` e
-  fallback por conteúdo), compatibilidade com `.fluxo`/config/autosave antigos e rejeição
+- `src/io.rs::tests` (6 testes): ida e volta do projeto `.gflow` (incluindo `.bak`,
+  rotas ajustadas e fallback por conteúdo), rotas personalizadas via `.gflow` e DI do BPMN,
+  compatibilidade com `.fluxo`/config/autosave antigos e rejeição
   de formatos desconhecidos, BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos
   inválidos, validação de regras.
-- `src/tests.rs` (10 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
+  de segmento, Precisão evitando nós e setas existentes, contagem de uma exclamação por
+  sobreposição, fusão de trechos contíguos, posicionamento alinhado e imã de alinhamento.
+- `src/tests.rs` (14 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
   layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
   exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
-  fechar com alterações não salvas e o teste de carga.
+  fechar com alterações não salvas, janela de criação + tile + alinhamento + seta + undo,
+  fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
+  seta, Precisão afetando só setas novas, ímã de alinhamento e o teste de carga.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
   mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.
