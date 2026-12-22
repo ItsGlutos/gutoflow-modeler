@@ -241,21 +241,29 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 - Testes de arquivo usam `temp_dir("nome")` em `%TEMP%\gutoflow-modeler-tests-nome` e
   recriam a pasta a cada execução.
 
-### Skill REA (ferramenta de agente, opcional)
+### Skills de agente instaladas neste projeto (opcionais)
 
-- A skill de terceiros `reverse-engineer-anything` (REA — Reverse Engineer Anything) está
-  instalada **só neste projeto**, em `.opencode/skills/reverse-engineer-anything/`, e o
-  servidor MCP `rea` é registrado em `opencode.json` na raiz (`npx -y rea-agents@6.7.0 mcp`).
-- Origem e licença (MIT, morluto): `.opencode/skills/reverse-engineer-anything/SOURCE.md`
-  e `LICENSE`. É a cópia sem alterações do pacote npm `rea-agents@6.7.0`; a versão 6.7.0
-  foi escolhida porque o Node.js 24.22.0 instalado ainda não atende ao REA 7.x
-  (exige >= 24.22.1). Não há skill nem MCP `rea` na configuração global do OpenCode.
-- Ela serve para investigar artefatos, binários e páginas de terceiros — não é necessária
-  para o desenvolvimento normal do GutoFlow Modeler. Para atualizar, instale uma versão
-  mais nova do `rea-agents` (atualizando o Node.js se preciso), copie de novo
-  `skills/reverse-engineer-anything` e ajuste a versão em `opencode.json` e `SOURCE.md`.
-  Ao remover, apague `.opencode/skills/reverse-engineer-anything` e a entrada `rea` de
-  `opencode.json` (ou o próprio `opencode.json` se ficar vazio).
+- **REA (`reverse-engineer-anything`):** skill de terceiros instalada **só neste projeto**,
+  em `.opencode/skills/reverse-engineer-anything/`, com o servidor MCP `rea` registrado em
+  `opencode.json` na raiz (`npx -y rea-agents@6.7.0 mcp`). Origem e licença (MIT, morluto):
+  `.opencode/skills/reverse-engineer-anything/SOURCE.md` e `LICENSE`. É a cópia sem
+  alterações do pacote npm `rea-agents@6.7.0`; a versão 6.7.0 foi escolhida porque o
+  Node.js 24.22.0 instalado ainda não atende ao REA 7.x (exige >= 24.22.1).
+- **Security Audit (`security-audit`):** skill de terceiros copiada do projeto
+  `bia-videomaker`, em `.opencode/skills/security-audit/`, sem alterações. Origem e licença
+  (MIT, Cloudflare): `.opencode/skills/security-audit/SOURCE.md` e `LICENSE`. Modo
+  orientação por padrão; a auditoria completa só roda quando pedida explicitamente. Usa
+  apenas os arquivos da própria pasta e Node.js, sem MCP nem dependências externas.
+- Não há nenhuma dessas skills nem o MCP `rea` na configuração global do OpenCode. Elas
+  servem para investigar artefatos, binários e páginas de terceiros ou revisar segurança —
+  não são necessárias para o desenvolvimento normal do GutoFlow Modeler.
+- Para atualizar o REA, instale uma versão mais nova do `rea-agents` (atualizando o
+  Node.js se preciso), copie de novo `skills/reverse-engineer-anything` e ajuste a versão
+  em `opencode.json` e `SOURCE.md`. Para atualizar o Security Audit, copie de novo
+  `skills/security-audit` do repositório da Cloudflare (ou do projeto de referência) e
+  mantenha `LICENSE` e `SOURCE.md`. Ao remover, apague a pasta da skill; para o REA,
+  apague também a entrada `rea` de `opencode.json` (ou o próprio `opencode.json` se ficar
+  vazio).
 
 ## 9. Estilo e qualidade
 
