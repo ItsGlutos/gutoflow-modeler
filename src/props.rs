@@ -194,6 +194,9 @@ impl App {
                 });
         }
         if edited {
+            if self.precision {
+                self.docs[idx].diagram.apply_precision_routes();
+            }
             self.commit_edit(before);
         }
         ui.add_space(10.0);
@@ -302,6 +305,9 @@ impl App {
             if let Some(f) = self.docs[idx].diagram.flow_mut(fid) {
                 f.clear_route();
             }
+            if self.precision {
+                self.docs[idx].diagram.apply_precision_routes();
+            }
             self.last_undo_time = None;
             self.toast("Trajeto automático restaurado.", ToastKind::Info);
         } else if edited {
@@ -386,6 +392,9 @@ impl App {
                             _ => n.y = max_y - r.height(),
                         }
                     }
+                }
+                if self.precision {
+                    self.docs[idx].diagram.apply_precision_routes();
                 }
                 self.commit_edit(before);
             }

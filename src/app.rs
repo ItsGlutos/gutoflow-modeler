@@ -245,6 +245,9 @@ impl App {
             last_canvas_click: None,
         };
         app.docs.push(Doc::new(sample(), None));
+        if app.precision {
+            app.docs[0].diagram.apply_precision_routes();
+        }
 
         if let Some(path) = export_png {
             app.png_export = Some(PngExport {
@@ -288,6 +291,36 @@ impl App {
             theme: self.theme,
         };
         io::save_config(&cfg);
+    }
+
+    /// Changes the Precision preference. Turning it on replans existing
+    /// connections that collide with elements or cross other arrows; the
+    /// replanning is one undoable edit. Turning it off hides the alerts and
+    /// returns new connections to the classic automatic route.
+    pub fn set_precision(&mut self, enabled: bool) {
+        if self.precision == enabled {
+            return;
+        }
+        self.precision = enabled;
+        if enabled {
+            let idx = self.active;
+            let before = self.docs[idx].diagram.clone();
+            if self.docs[idx].diagram.apply_precision_routes() {
+                let d = &mut self.docs[idx];
+                d.undo.push(before);
+                if d.undo.len() > 100 {
+                    d.undo.remove(0);
+                }
+                d.redo.clear();
+                d.dirty = true;
+                self.last_undo_time = None;
+            }
+        }
+        self.overlaps = if self.precision {
+            self.docs[self.active].diagram.overlaps()
+        } else {
+            Vec::new()
+        };
     }
 
     /// Switches the complete editor palette, refreshes the egui visuals and
@@ -391,6 +424,9 @@ impl App {
             y = (y / SNAP).round() * SNAP;
         }
         let id = self.docs[idx].diagram.add_node(kind, &name, x, y);
+        if self.precision {
+            self.docs[idx].diagram.apply_precision_routes();
+        }
         self.selection.clear();
         self.selection.insert(id);
         self.selected_flow = None;
@@ -435,7 +471,7 @@ impl App {
         };
         let size = kind.default_size();
         let Some(placement) =
-            routing::best_aligned_placement(&self.docs[idx].diagram, source, size)
+            routing::best_aligned_placement(&self.docs[idx].diagram, source, size, self.precision)
         else {
             return;
         };
@@ -555,6 +591,9 @@ impl App {
                     .collect();
                 self.docs[idx].diagram.flows.push(copy);
             }
+        }
+        if self.precision {
+            self.docs[idx].diagram.apply_precision_routes();
         }
         self.selection = map.iter().map(|(_, n)| *n).collect();
         self.selected_flow = None;
@@ -692,6 +731,10 @@ impl App {
                 let stored = if is_bpmn { None } else { Some(path.clone()) };
                 self.docs.push(Doc::new(diagram, stored));
                 self.active = self.docs.len() - 1;
+                if self.precision {
+                    self.docs[self.active].diagram.apply_precision_routes();
+                    self.overlaps = self.docs[self.active].diagram.overlaps();
+                }
                 self.selection.clear();
                 self.selected_flow = None;
                 self.tool = Tool::Select;
@@ -1231,6 +1274,9 @@ impl App {
                     n.y += nudge.y;
                 }
             }
+            if self.precision {
+                self.docs[idx].diagram.apply_precision_routes();
+            }
             self.commit_edit(before);
         }
     }
@@ -1258,7 +1304,11 @@ impl App {
         self.autosave_tick();
 
         self.issues = self.docs[self.active].diagram.validate();
-        self.overlaps = self.docs[self.active].diagram.overlaps();
+        self.overlaps = if self.precision {
+            self.docs[self.active].diagram.overlaps()
+        } else {
+            Vec::new()
+        };
 
         if self.chrome_hidden {
             egui::CentralPanel::default()

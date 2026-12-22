@@ -800,6 +800,10 @@ fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_nod
         .iter()
         .find(|f| f.from == source.id && f.to == added.id)
         .expect("automatic arrow from the clicked element to the new one");
+    assert!(
+        !added_flow.is_custom_route(),
+        "with Precision off the created arrow keeps the automatic route"
+    );
     let pts = d.flow_points(added_flow);
     assert!(pts.len() >= 2);
     for seg in pts.windows(2) {
@@ -808,18 +812,17 @@ fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_nod
             "new arrow must be straight/orthogonal: {pts:?}"
         );
     }
-    // The bundled sample already has three overlaps between old arrows; they
-    // stay visible, but the newly created element and arrow add none of their own.
-    assert!(
-        h.app.overlaps.iter().all(|o| match o.kind {
-            routing::OverlapKind::Node { flow, node } => {
-                flow != added_flow.id && node != added.id
-            }
-            routing::OverlapKind::Flow { a, b } => a != added_flow.id && b != added_flow.id,
-        }),
-        "the auto-created element and arrow should add no overlaps: {:?}",
-        h.app.overlaps
-    );
+    // Precision off hides every alert. The placement still avoids putting the
+    // new element on top of existing arrows, while the new arrow itself keeps
+    // the classic automatic route even if that route happens to cross one.
+    assert!(h.app.overlaps.is_empty());
+    for flow in d.flows.iter().filter(|f| f.id != added_flow.id) {
+        let pts = d.flow_points(flow);
+        assert!(
+            routing::node_overlap_groups(&pts, added.rect()).is_empty(),
+            "new element overlaps existing arrow {flow:?}: {pts:?}"
+        );
+    }
     assert!(h.app.docs[h.app.active].dirty);
 
     // Element + automatic arrow are one undo step.
@@ -988,7 +991,7 @@ fn dragging_an_arrow_segment_keeps_right_angles_and_is_undoable() {
 }
 
 #[test]
-fn precision_routes_only_new_arrows_and_marks_every_old_overlap() {
+fn precision_toggle_disables_alerts_and_replans_existing_overlaps() {
     let mut h = Harness::new();
     let mut d = Diagram::new("Precisão");
     d.add_lane();
@@ -1004,21 +1007,22 @@ fn precision_routes_only_new_arrows_and_marks_every_old_overlap() {
     let old_before = h.app.docs[0]
         .diagram
         .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap());
-    assert_eq!(
-        h.app.overlaps.len(),
-        2,
-        "old arrow crosses two nodes: {:?}",
+    h.idle(2);
+    assert!(
+        h.app.overlaps.is_empty(),
+        "Precision off must hide every red alert: {:?}",
         h.app.overlaps
     );
-    assert!(h
-        .app
-        .overlaps
-        .iter()
-        .all(|o| matches!(o.kind, routing::OverlapKind::Node { flow, .. } if flow == old_flow)));
-    let old_nodes: Vec<Id> = h
-        .app
-        .overlaps
-        .iter()
+    assert_eq!(
+        h.app.docs[0].diagram.overlaps().len(),
+        2,
+        "the old arrow still crosses two nodes geometrically: {:?}",
+        h.app.docs[0].diagram.overlaps()
+    );
+    let old_nodes: Vec<Id> = h.app.docs[0]
+        .diagram
+        .overlaps()
+        .into_iter()
         .filter_map(|o| match o.kind {
             routing::OverlapKind::Node { node, .. } => Some(node),
             _ => None,
@@ -1026,17 +1030,41 @@ fn precision_routes_only_new_arrows_and_marks_every_old_overlap() {
         .collect();
     assert!(old_nodes.contains(&block1) && old_nodes.contains(&block2));
 
-    // Turning Precision on never reroutes an existing connection.
-    h.app.precision = true;
+    // Turning Precision on replans the existing connection as one undo step.
+    h.app.set_precision(true);
     h.idle(2);
     let old_after_toggle = h.app.docs[0]
         .diagram
         .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap());
-    assert_eq!(old_before, old_after_toggle);
-    assert_eq!(h.app.overlaps.len(), 2);
+    assert_ne!(
+        old_before, old_after_toggle,
+        "the old crossing arrow should be replanned when Precision turns on"
+    );
+    assert!(
+        h.app.overlaps.is_empty(),
+        "no alerts remain after replanning: {:?}",
+        h.app.overlaps
+    );
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(
+        old_before,
+        h.app.docs[0]
+            .diagram
+            .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap()),
+        "undo restores the previous route"
+    );
+    h.key(Key::Y, Modifiers::COMMAND);
+    assert_eq!(
+        old_after_toggle,
+        h.app.docs[0]
+            .diagram
+            .flow_points(h.app.docs[0].diagram.flow(old_flow).unwrap()),
+        "redo restores the precision route"
+    );
+    assert!(h.app.overlaps.is_empty());
 
     // A new connection gets a stored precision route that avoids the blocker
-    // and the old (possibly overlapping) arrows.
+    // and all existing arrows without disturbing their routes.
     h.app.add_flow(l, r, "");
     let new_flow_id = h.app.selected_flow.expect("new flow selected");
     h.idle(2);
@@ -1061,28 +1089,104 @@ fn precision_routes_only_new_arrows_and_marks_every_old_overlap() {
     );
     assert_eq!(
         h.app.overlaps.len(),
-        2,
-        "only the old overlaps remain; the new arrow enters clean: {:?}",
+        0,
+        "the new arrow enters clean: {:?}",
         h.app.overlaps
     );
-    assert!(h
-        .app
-        .overlaps
-        .iter()
-        .all(|o| matches!(o.kind, routing::OverlapKind::Node { flow, .. } if flow == old_flow)));
     assert_eq!(
         old_after_toggle,
         diagram.flow_points(diagram.flow(old_flow).unwrap()),
         "old arrows stay untouched when new ones are routed"
     );
-    // Turning Precision off also leaves already-created routes untouched.
-    h.app.precision = false;
+
+    // Turning Precision off hides alerts and new arrows return to automatic routing.
+    h.app.set_precision(false);
     h.idle(2);
+    assert!(h.app.overlaps.is_empty());
     assert_eq!(
         new_pts,
         h.app.docs[0]
             .diagram
             .flow_points(h.app.docs[0].diagram.flow(new_flow_id).unwrap())
+    );
+    h.app.add_flow(l, b, "");
+    let auto_flow_id = h.app.selected_flow.expect("new flow selected");
+    h.idle(2);
+    let auto_flow = h.app.docs[0]
+        .diagram
+        .flow(auto_flow_id)
+        .expect("created flow");
+    assert!(
+        !auto_flow.is_custom_route(),
+        "Precision off uses the classic automatic route"
+    );
+    assert!(
+        h.app.overlaps.is_empty(),
+        "Precision off keeps alerts hidden: {:?}",
+        h.app.overlaps
+    );
+}
+
+#[test]
+fn precision_toggle_cleans_bundled_sample_only_while_enabled() {
+    let mut h = Harness::new();
+    h.idle(2);
+    assert!(
+        h.app.overlaps.is_empty(),
+        "sample starts with Precision off and no red alerts"
+    );
+    assert!(
+        !h.app.docs[0].diagram.overlaps().is_empty(),
+        "the sample still has geometry that needs replanning"
+    );
+    h.app.set_precision(true);
+    h.idle(2);
+    assert!(
+        h.app.overlaps.is_empty(),
+        "turning Precision on replans every conflicting sample arrow: {:?}",
+        h.app.overlaps
+    );
+    h.app.set_precision(false);
+    h.idle(2);
+    assert!(
+        h.app.overlaps.is_empty(),
+        "turning Precision off hides alerts again"
+    );
+}
+
+#[test]
+fn startup_with_precision_enabled_replans_the_sample_before_the_first_frame() {
+    isolate_appdata();
+    let ctx = egui::Context::default();
+    ui::apply_style(&ctx, ui::Theme::Dark);
+    let cfg = io::Config {
+        recent: Vec::new(),
+        autosave: false,
+        grid: true,
+        snap: true,
+        precision: true,
+        theme: ui::Theme::Dark,
+    };
+    let mut app = App::from_config(&ctx, cfg, None, None, false);
+    assert!(
+        app.docs[0].diagram.overlaps().is_empty(),
+        "the sample opened with Precision on should already be replanned: {:?}",
+        app.docs[0].diagram.overlaps()
+    );
+    assert!(app.docs[0].diagram.flows.iter().any(Flow::is_custom_route));
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(1500.0, 940.0),
+        )),
+        predicted_dt: 1.0 / 60.0,
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |c| app.frame(c));
+    assert!(
+        app.overlaps.is_empty(),
+        "no red alerts on the first frame when Precision is on: {:?}",
+        app.overlaps
     );
 }
 

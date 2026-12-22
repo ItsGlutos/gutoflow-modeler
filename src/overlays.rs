@@ -313,6 +313,9 @@ impl App {
                 doc.dirty = true;
                 self.docs.push(doc);
                 self.active = self.docs.len() - 1;
+                if self.precision {
+                    self.docs[self.active].diagram.apply_precision_routes();
+                }
                 self.recovery = None;
                 self.needs_fit = true;
                 self.selection.clear();
@@ -925,7 +928,7 @@ impl App {
                                 ("Clique em um elemento", "Abrir a janela para criar o próximo, já alinhado e conectado"),
                                 ("Arrastar para a paleta", "Excluir os elementos arrastados ao soltar no aviso vermelho"),
                                 ("Arrastar um trecho da seta", "Ajustar a trajetória mantendo segmentos retos e ângulos de 90°"),
-                                ("Precisão", "Novas setas desviam de elementos e de outras setas; cada sobreposição avisa com um ! vermelho"),
+                                ("Precisão", "Ligada: replaneja setas que cruzam elementos ou outras setas; desligada: sem alertas e com rota automática"),
                                 ("Arrastar bolinhas de conexão", "Criar setas entre elementos"),
                                 ("Shift + clique", "Selecionar vários elementos"),
                                 ("Setas do teclado", "Mover a seleção (com Shift, mais rápido)"),

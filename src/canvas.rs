@@ -1046,6 +1046,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                 .find(|(_, y0, y1)| cy >= *y0 && cy < *y1)
                                 .map(|(lid, _, _)| *lid);
                         }
+                        if app.precision {
+                            app.docs[idx].diagram.apply_precision_routes();
+                        }
                         let d = &mut app.docs[idx];
                         d.undo.push(snapshot);
                         if d.undo.len() > 100 {
@@ -1421,8 +1424,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // One red exclamation per overlap, never just one per element. Markers are
-    // hidden in clean PNG exports.
-    if !export_light {
+    // hidden when Precision is off and in clean PNG exports.
+    if !export_light && app.precision {
         draw_overlap_markers(&painter, rect, view, &app.overlaps);
     }
 

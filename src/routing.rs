@@ -488,7 +488,7 @@ fn edge_flow_penalty(a: Pos2, b: Pos2, flows: &[Vec<Pos2>]) -> f32 {
     for path in flows {
         let collides = path
             .windows(2)
-            .any(|seg| segment_contact(a, b, seg[0], seg[1]).is_some());
+            .any(|seg| perpendicular_crossing(a, b, seg[0], seg[1]).is_some());
         if collides {
             hits += 1;
         }
@@ -784,50 +784,23 @@ fn axis_of_segment(a: Pos2, b: Pos2) -> Option<(u8, f32, f32, f32)> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum ContactPiece {
-    Point(Pos2),
-    Segment(Pos2, Pos2),
-}
-
-/// Geometry of a contact between two orthogonal segments: either a collinear
-/// overlap segment or a single point (crossing / touch).
-fn contact_piece(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> Option<ContactPiece> {
+/// Point where two orthogonal segments cross in opposite directions
+/// (horizontal x vertical or vertical x horizontal). Collinear overlaps and
+/// parallel contacts are deliberately ignored, as are bends that merely touch
+/// another segment at an endpoint: only a true X crossing counts.
+fn perpendicular_crossing(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> Option<Pos2> {
     let s1 = axis_of_segment(a, b)?;
     let s2 = axis_of_segment(c, d)?;
     if s1.0 == s2.0 {
-        if (s1.1 - s2.1).abs() > 0.1 {
-            return None;
-        }
-        let lo = s1.2.max(s2.2);
-        let hi = s1.3.min(s2.3);
-        if hi < lo - 0.1 {
-            return None;
-        }
-        let (start, end) = if s1.0 == 0 {
-            (pos2(lo, s1.1), pos2(hi, s1.1))
-        } else {
-            (pos2(s1.1, lo), pos2(s1.1, hi))
-        };
-        if hi - lo > 0.1 {
-            return Some(ContactPiece::Segment(start, end));
-        }
-        return Some(ContactPiece::Point(start));
+        return None;
     }
     let (h, v) = if s1.0 == 0 { (s1, s2) } else { (s2, s1) };
     let x = v.1;
     let y = h.1;
-    if x >= h.2 - 0.1 && x <= h.3 + 0.1 && y >= v.2 - 0.1 && y <= v.3 + 0.1 {
-        Some(ContactPiece::Point(pos2(x, y)))
+    if x > h.2 + 0.1 && x < h.3 - 0.1 && y > v.2 + 0.1 && y < v.3 - 0.1 {
+        Some(pos2(x, y))
     } else {
         None
-    }
-}
-
-fn segment_contact(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> Option<Pos2> {
-    match contact_piece(a, b, c, d)? {
-        ContactPiece::Point(p) => Some(p),
-        ContactPiece::Segment(start, end) => Some(start + (end - start) * 0.5),
     }
 }
 
@@ -835,51 +808,6 @@ fn near_any_end(p: Pos2, path: &[Pos2]) -> bool {
     let first = path[0];
     let last = path[path.len() - 1];
     (p - first).length() <= 1.5 || (p - last).length() <= 1.5
-}
-
-fn point_segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
-    let ab = b - a;
-    let len2 = ab.length_sq();
-    if len2 < 1e-6 {
-        return (p - a).length();
-    }
-    let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
-    (p - (a + ab * t)).length()
-}
-
-fn piece_center(piece: ContactPiece) -> Pos2 {
-    match piece {
-        ContactPiece::Point(p) => p,
-        ContactPiece::Segment(a, b) => a + (b - a) * 0.5,
-    }
-}
-
-fn pieces_touch(first: ContactPiece, second: ContactPiece) -> bool {
-    match (first, second) {
-        (ContactPiece::Point(p), ContactPiece::Point(q)) => (p - q).length() <= CONTACT_EPS,
-        (ContactPiece::Point(p), ContactPiece::Segment(a, b))
-        | (ContactPiece::Segment(a, b), ContactPiece::Point(p)) => {
-            point_segment_distance(p, a, b) <= CONTACT_EPS
-        }
-        (ContactPiece::Segment(a, b), ContactPiece::Segment(c, d)) => {
-            let (Some(s1), Some(s2)) = (axis_of_segment(a, b), axis_of_segment(c, d)) else {
-                return false;
-            };
-            if s1.0 == s2.0 {
-                (s1.1 - s2.1).abs() <= CONTACT_EPS
-                    && s1.2 <= s2.3 + CONTACT_EPS
-                    && s2.2 <= s1.3 + CONTACT_EPS
-            } else {
-                let (h, v) = if s1.0 == 0 { (s1, s2) } else { (s2, s1) };
-                let x = v.1;
-                let y = h.1;
-                x >= h.2 - CONTACT_EPS
-                    && x <= h.3 + CONTACT_EPS
-                    && y >= v.2 - CONTACT_EPS
-                    && y <= v.3 + CONTACT_EPS
-            }
-        }
-    }
 }
 
 fn find_root(parent: &mut [usize], mut i: usize) -> usize {
@@ -890,31 +818,33 @@ fn find_root(parent: &mut [usize], mut i: usize) -> usize {
     i
 }
 
-/// Geometric contacts between two polylines. Contacts at a shared start/end
-/// port are ignored. Touching pieces of the same continuous overlap — a
-/// collinear stretch plus the corner where one arrow bends away, for example —
-/// are united into one event, so each overlap yields exactly one marker.
+/// Perpendicular crossings between two polylines: vertical x horizontal or
+/// horizontal x vertical. Collinear overlaps (horizontal x horizontal or
+/// vertical x vertical), parallel touches and contacts at a shared start/end
+/// port are ignored. Crossings at the same bend are united into one event, so
+/// each real crossing yields exactly one marker.
 pub fn flow_collisions(a: &[Pos2], b: &[Pos2]) -> Vec<Pos2> {
     if a.len() < 2 || b.len() < 2 {
         return Vec::new();
     }
-    let mut pieces: Vec<ContactPiece> = Vec::new();
+    let mut points: Vec<Pos2> = Vec::new();
     for sa in a.windows(2) {
         for sb in b.windows(2) {
-            if let Some(piece) = contact_piece(sa[0], sa[1], sb[0], sb[1]) {
-                if let ContactPiece::Point(p) = piece {
-                    if near_any_end(p, a) && near_any_end(p, b) {
-                        continue;
-                    }
+            if let Some(p) = perpendicular_crossing(sa[0], sa[1], sb[0], sb[1]) {
+                if near_any_end(p, a) && near_any_end(p, b) {
+                    continue;
                 }
-                pieces.push(piece);
+                points.push(p);
             }
         }
     }
-    let mut parent: Vec<usize> = (0..pieces.len()).collect();
-    for i in 0..pieces.len() {
-        for j in (i + 1)..pieces.len() {
-            if pieces_touch(pieces[i], pieces[j]) {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let mut parent: Vec<usize> = (0..points.len()).collect();
+    for i in 0..points.len() {
+        for j in (i + 1)..points.len() {
+            if (points[i] - points[j]).length() <= CONTACT_EPS {
                 let ri = find_root(&mut parent, i);
                 let rj = find_root(&mut parent, j);
                 if ri != rj {
@@ -924,31 +854,22 @@ pub fn flow_collisions(a: &[Pos2], b: &[Pos2]) -> Vec<Pos2> {
         }
     }
 
-    let mut groups: HashMap<usize, (Vec<Pos2>, Vec<Pos2>)> = HashMap::new();
-    for (i, piece) in pieces.iter().copied().enumerate() {
+    let mut groups: HashMap<usize, (Vec2, usize)> = HashMap::new();
+    for (i, point) in points.iter().enumerate() {
         let root = find_root(&mut parent, i);
-        let entry = groups.entry(root).or_default();
-        if matches!(piece, ContactPiece::Segment(_, _)) {
-            entry.1.push(piece_center(piece));
-        } else {
-            entry.0.push(piece_center(piece));
-        }
+        let entry = groups.entry(root).or_insert((Vec2::ZERO, 0));
+        entry.0 += point.to_vec2();
+        entry.1 += 1;
     }
     let mut out: Vec<Pos2> = Vec::new();
-    for i in 0..pieces.len() {
+    for i in 0..points.len() {
         if find_root(&mut parent, i) != i {
             continue;
         }
-        let Some((points, segments)) = groups.get(&i) else {
+        let Some((sum, count)) = groups.get(&i) else {
             continue;
         };
-        let centers = if segments.is_empty() {
-            points
-        } else {
-            segments
-        };
-        let sum = centers.iter().fold(Vec2::ZERO, |acc, p| acc + p.to_vec2());
-        let at = sum / centers.len().max(1) as f32;
+        let at = *sum / (*count).max(1) as f32;
         if out
             .iter()
             .all(|existing| (existing.to_vec2() - at).length() > CONTACT_EPS)
@@ -960,7 +881,9 @@ pub fn flow_collisions(a: &[Pos2], b: &[Pos2]) -> Vec<Pos2> {
 }
 
 /// Every overlap in the diagram: one entry per node/flow collision region and
-/// one per flow/flow collision point or region — not one per affected element.
+/// one per perpendicular flow/flow crossing — not one per affected element.
+/// Collinear arrow overlaps (horizontal x horizontal or vertical x vertical)
+/// are intentionally not reported.
 pub fn find_overlaps(d: &Diagram) -> Vec<Overlap> {
     let paths: Vec<(Id, Vec<Pos2>)> = d.flows.iter().map(|f| (f.id, d.flow_points(f))).collect();
     let mut out = Vec::new();
@@ -994,6 +917,78 @@ pub fn find_overlaps(d: &Diagram) -> Vec<Overlap> {
         }
     }
     out
+}
+
+/// Replans every connection involved in a node collision or a perpendicular
+/// crossing between arrows while Precision is active. Each flow only changes
+/// when the new orthogonal route strictly improves its collision score, so
+/// clean or already-better manual routes stay untouched. The limited passes
+/// let a detour chosen for one crossing settle against later detours.
+pub fn reroute_for_precision(d: &mut Diagram) -> bool {
+    let mut changed_any = false;
+    let passes = d.flows.len().clamp(1, 6);
+    for _ in 0..passes {
+        let overlaps = find_overlaps(d);
+        if overlaps.is_empty() {
+            break;
+        }
+        let mut involved: Vec<Id> = Vec::new();
+        for overlap in &overlaps {
+            match overlap.kind {
+                OverlapKind::Node { flow, .. } => involved.push(flow),
+                OverlapKind::Flow { a, b } => {
+                    involved.push(a);
+                    involved.push(b);
+                }
+            }
+        }
+        involved.sort_unstable();
+        involved.dedup();
+
+        let mut changed_pass = false;
+        for fid in involved {
+            let Some(flow) = d.flow(fid).cloned() else {
+                continue;
+            };
+            let (ar, br) = match (d.node(flow.from), d.node(flow.to)) {
+                (Some(a), Some(b)) => (a.rect(), b.rect()),
+                _ => continue,
+            };
+            let nodes: Vec<(Id, Rect)> = d.nodes.iter().map(|n| (n.id, n.rect())).collect();
+            let flows: Vec<Vec<Pos2>> = d
+                .flows
+                .iter()
+                .filter(|f| f.id != fid)
+                .map(|f| d.flow_points(f))
+                .collect();
+            let current_pts = d.flow_points(&flow);
+            let current_score = route_score(&current_pts, &nodes, &flows);
+            let plan = plan_route(ar, br, flow.from, flow.to, &nodes, &flows);
+            let new_pts = expand_plan(ar, br, plan.from_port, plan.to_port, &plan.waypoints);
+            let new_score = route_score(&new_pts, &nodes, &flows);
+            let current_key = (
+                current_score.0 + current_score.1,
+                current_score.0,
+                current_score.1,
+            );
+            let new_key = (new_score.0 + new_score.1, new_score.0, new_score.1);
+            if new_key < current_key {
+                if let Some(f) = d.flow_mut(fid) {
+                    if plan.matches_auto(ar, br) {
+                        f.clear_route();
+                    } else {
+                        f.set_route(&plan);
+                    }
+                }
+                changed_pass = true;
+                changed_any = true;
+            }
+        }
+        if !changed_pass {
+            break;
+        }
+    }
+    changed_any
 }
 
 // ---------------------------------------------------------------------------
@@ -1200,12 +1195,14 @@ fn scan_free_candidate(d: &Diagram, start: Rect, dir: PlacementDirection) -> Opt
 /// preferring positions fully inside an existing lane. It considers right,
 /// left and up to three lanes above and below, then picks the candidate whose
 /// connection has the fewest collisions and, on a tie, the best direction.
-/// The returned route is planned with the same precision router used by the
-/// Precision mode, so an automatically created successor enters cleanly.
+/// With `precision` on, the returned route is planned with the precision
+/// router so an automatically created successor enters cleanly; with it off,
+/// the classic automatic route is returned and no precision detour is stored.
 pub fn best_aligned_placement(
     d: &Diagram,
     source_id: Id,
     size: Vec2,
+    precision: bool,
 ) -> Option<SuccessorPlacement> {
     let source = d.node(source_id)?;
     let src = source.rect();
@@ -1298,7 +1295,7 @@ pub fn best_aligned_placement(
     for (dir, rect) in options {
         let mut nodes_with_candidate = nodes.clone();
         nodes_with_candidate.push((candidate_id, rect));
-        let plan = plan_route(
+        let scoring_plan = plan_route(
             src,
             rect,
             source_id,
@@ -1306,7 +1303,13 @@ pub fn best_aligned_placement(
             &nodes_with_candidate,
             &flows,
         );
-        let pts = expand_plan(src, rect, plan.from_port, plan.to_port, &plan.waypoints);
+        let pts = expand_plan(
+            src,
+            rect,
+            scoring_plan.from_port,
+            scoring_plan.to_port,
+            &scoring_plan.waypoints,
+        );
         let score = route_score(&pts, &nodes_with_candidate, &flows);
         // Existing arrows should not run through the new element either.
         let body_hits: usize = flows
@@ -1326,7 +1329,11 @@ pub fn best_aligned_placement(
                 key,
                 SuccessorPlacement {
                     top_left: rect.min,
-                    route: plan,
+                    route: if precision {
+                        scoring_plan
+                    } else {
+                        auto_route_plan(src, rect)
+                    },
                 },
             ));
         }
@@ -1546,7 +1553,7 @@ mod tests {
         let src = d.add_node(NodeKind::StartEvent, "Início", 80.0, 200.0);
         let _block = d.add_node(NodeKind::Task, "Bloqueio", 200.0, 180.0);
         let size = NodeKind::Task.default_size();
-        let placement = best_aligned_placement(&d, src, size).unwrap();
+        let placement = best_aligned_placement(&d, src, size, true).unwrap();
         let top_left = placement.top_left;
         let placed = Rect::from_min_size(top_left, size);
         let source = d.node(src).unwrap().rect();
@@ -1636,7 +1643,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_stretch_and_touching_bend_are_one_flow_overlap() {
+    fn only_perpendicular_crossings_are_flow_markers() {
         let a = vec![
             pos2(0.0, 0.0),
             pos2(0.0, 100.0),
@@ -1650,20 +1657,69 @@ mod tests {
             pos2(-100.0, 200.0),
         ];
         let hits = flow_collisions(&a, &b);
-        assert_eq!(hits.len(), 1, "overlap + touching corner merge: {hits:?}");
         assert!(
-            (hits[0].y - 50.0).abs() < 0.1,
-            "marker at the stretch midpoint: {hits:?}"
+            hits.is_empty(),
+            "collinear vertical stretch and touching bend must not warn: {hits:?}"
         );
 
-        // Two separate crossings a short distance apart remain two overlaps.
-        let horizontal = vec![pos2(-100.0, 0.0), pos2(100.0, 0.0)];
+        let horizontal = vec![pos2(0.0, 0.0), pos2(100.0, 0.0)];
+        let parallel_horizontal = vec![pos2(20.0, 0.0), pos2(120.0, 0.0)];
+        assert!(
+            flow_collisions(&horizontal, &parallel_horizontal).is_empty(),
+            "horizontal x horizontal overlap must not warn"
+        );
+        let vertical = vec![pos2(50.0, -50.0), pos2(50.0, 50.0)];
+        let crossing = flow_collisions(&horizontal, &vertical);
+        assert_eq!(
+            crossing.len(),
+            1,
+            "one perpendicular crossing: {crossing:?}"
+        );
+        assert!(
+            (crossing[0].x - 50.0).abs() < 0.1 && crossing[0].y.abs() < 0.1,
+            "marker on the crossing point: {crossing:?}"
+        );
+        let parallel_vertical = vec![pos2(50.0, -20.0), pos2(50.0, 80.0)];
+        assert!(
+            flow_collisions(&vertical, &parallel_vertical).is_empty(),
+            "vertical x vertical overlap must not warn"
+        );
+
+        // Two separate perpendicular crossings a short distance apart remain two markers.
+        let long_horizontal = vec![pos2(-100.0, 0.0), pos2(100.0, 0.0)];
         let zigzag = vec![
             pos2(-40.0, -50.0),
             pos2(-40.0, 50.0),
             pos2(-30.0, 50.0),
             pos2(-30.0, -50.0),
         ];
-        assert_eq!(flow_collisions(&horizontal, &zigzag).len(), 2);
+        assert_eq!(flow_collisions(&long_horizontal, &zigzag).len(), 2);
+    }
+
+    #[test]
+    fn precision_replans_existing_arrows_that_cross_another_arrow() {
+        let mut d = bare_diagram();
+        let a = d.add_node(NodeKind::Task, "A", 40.0, 200.0);
+        let b = d.add_node(NodeKind::Task, "B", 700.0, 200.0);
+        let top = d.add_node(NodeKind::Task, "Topo", 300.0, 40.0);
+        let bottom = d.add_node(NodeKind::Task, "Base", 300.0, 440.0);
+        let crossing_id = d.add_flow(a, b, "").unwrap();
+        let other_id = d.add_flow(top, bottom, "").unwrap();
+        let crossing_before = d.flow_points(d.flow(crossing_id).unwrap());
+        let other_before = d.flow_points(d.flow(other_id).unwrap());
+        assert_eq!(flow_collisions(&crossing_before, &other_before).len(), 1);
+        assert!(!find_overlaps(&d).is_empty());
+
+        assert!(
+            reroute_for_precision(&mut d),
+            "existing crossing arrow should be replanned"
+        );
+        assert!(
+            find_overlaps(&d).is_empty(),
+            "precision replanning should leave no alerts: {:?}",
+            find_overlaps(&d)
+        );
+        assert_ne!(crossing_before, d.flow_points(d.flow(crossing_id).unwrap()));
+        assert_orthogonal(&d.flow_points(d.flow(crossing_id).unwrap()));
     }
 }

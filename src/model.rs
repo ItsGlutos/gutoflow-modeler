@@ -598,6 +598,12 @@ impl Diagram {
         crate::routing::find_overlaps(self)
     }
 
+    /// Replans only connections involved in a node collision or a perpendicular
+    /// arrow crossing. Existing clean or manually adjusted routes stay intact.
+    pub fn apply_precision_routes(&mut self) -> bool {
+        crate::routing::reroute_for_precision(self)
+    }
+
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
         let starts: Vec<&Node> = self

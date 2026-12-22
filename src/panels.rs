@@ -489,11 +489,12 @@ impl App {
                     }
                     if toggle_btn(ui, "Precisão", self.precision)
                         .on_hover_text(
-                            "Novas conexões desviam de elementos e de outras setas; sobreposições antigas recebem alertas vermelhos",
+                            "Quando ligada, replaneja as setas para desviar de elementos e de cruzamentos com outras setas; quando desligada, oculta os alertas vermelhos e usa a rota automática",
                         )
                         .clicked()
                     {
-                        self.precision = !self.precision;
+                        let enabled = !self.precision;
+                        self.set_precision(enabled);
                         self.persist_config();
                     }
                     if toggle_btn(ui, "Modo turbo", self.turbo)
@@ -1146,11 +1147,12 @@ impl App {
                 "Precisão: desligada"
             }))
             .on_hover_text(
-                "Novas conexões desviam de elementos e de outras setas; sobreposições antigas recebem alertas vermelhos",
+                "Quando ligada, replaneja as setas para desviar de elementos e de cruzamentos com outras setas; quando desligada, oculta os alertas vermelhos e usa a rota automática",
             )
             .clicked()
         {
-            self.precision = !self.precision;
+            let enabled = !self.precision;
+            self.set_precision(enabled);
             self.persist_config();
             ui.close_menu();
         }
