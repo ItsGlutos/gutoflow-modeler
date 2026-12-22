@@ -1,63 +1,343 @@
 // SPDX-License-Identifier: MIT
-//! Colours, text styles and small reusable drawing helpers.
+//! Theme tokens, text styles and small reusable drawing helpers.
 
 use crate::model::NodeKind;
 use eframe::egui::{
-    self, pos2, vec2, Align2, Button, Color32, CornerRadius, FontFamily, FontId, Frame, Painter,
-    Pos2, Rect, Response, RichText, Stroke, StrokeKind, TextStyle, Ui, Vec2,
+    self, pos2, vec2, Align2, Button, Color32, Context, CornerRadius, FontFamily, FontId, Frame,
+    Painter, Pos2, Rect, Response, RichText, Stroke, StrokeKind, TextStyle, Ui, Vec2,
+};
+use serde::{Deserialize, Serialize};
+
+/// The two full interface themes. The dark theme stays the default so existing
+/// installations keep their look after updating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+
+    pub fn palette(self) -> Palette {
+        match self {
+            Self::Dark => PALETTE_DARK,
+            Self::Light => PALETTE_LIGHT,
+        }
+    }
+}
+
+/// One semantic colour for each role in the editor. Widgets read these tokens
+/// instead of hard-coding colours, so both themes stay complete and consistent.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub is_light: bool,
+    pub panel: Color32,
+    pub panel_2: Color32,
+    pub card: Color32,
+    pub subtle_bg: Color32,
+    pub border: Color32,
+    pub border_soft: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
+    pub input_bg: Color32,
+    pub control: Color32,
+    pub control_hover: Color32,
+    pub control_stroke: Color32,
+    pub control_hover_stroke: Color32,
+    pub open_bg: Color32,
+    pub tab_active: Color32,
+    pub tab_hover: Color32,
+    pub palette_hover: Color32,
+    pub close_hover: Color32,
+    pub close_hover_text: Color32,
+    pub overlay_bg: Color32,
+    pub overlay_border: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub accent_soft: Color32,
+    pub accent_stroke: Color32,
+    pub accent_text: Color32,
+    pub on_accent: Color32,
+    pub selection_bg: Color32,
+    pub green: Color32,
+    pub amber: Color32,
+    pub red: Color32,
+    pub success_bg: Color32,
+    pub success_border: Color32,
+    pub success_text: Color32,
+    pub warning_bg: Color32,
+    pub warning_border: Color32,
+    pub warning_text: Color32,
+    pub danger_bg: Color32,
+    pub danger_border: Color32,
+    pub danger_text: Color32,
+    pub danger_button_bg: Color32,
+    pub danger_button_border: Color32,
+    pub danger_button_text: Color32,
+    pub logo_bg: Color32,
+    pub canvas: Color32,
+    pub grid_minor: Color32,
+    pub grid_major: Color32,
+    pub lane_border: Color32,
+    pub lane_outer: Color32,
+    pub lane_header: Color32,
+    pub lane_text: Color32,
+    pub lane_even: Color32,
+    pub lane_odd: Color32,
+    pub flow_line: Color32,
+    pub flow_label_bg: Color32,
+    pub flow_label_border: Color32,
+    pub node_fill: Color32,
+    pub node_outline: Color32,
+    pub node_outline_hover: Color32,
+    pub node_text: Color32,
+    pub event_fill: Color32,
+    pub gateway_fill: Color32,
+    pub note_text: Color32,
+    pub minimap_bg: Color32,
+    pub minimap_lane: Color32,
+    pub minimap_lane_border: Color32,
+    pub minimap_flow: Color32,
+}
+
+const PALETTE_DARK: Palette = Palette {
+    is_light: false,
+    panel: Color32::from_rgb(23, 27, 34),
+    panel_2: Color32::from_rgb(29, 34, 43),
+    card: Color32::from_rgb(35, 42, 53),
+    subtle_bg: Color32::from_rgb(28, 33, 42),
+    border: Color32::from_rgb(45, 53, 66),
+    border_soft: Color32::from_rgb(36, 43, 54),
+    text: Color32::from_rgb(231, 236, 244),
+    muted: Color32::from_rgb(167, 178, 195),
+    faint: Color32::from_rgb(144, 156, 175),
+    input_bg: Color32::from_rgb(15, 18, 23),
+    control: Color32::from_rgb(32, 38, 48),
+    control_hover: Color32::from_rgb(42, 50, 63),
+    control_stroke: Color32::from_rgb(46, 54, 68),
+    control_hover_stroke: Color32::from_rgb(70, 82, 101),
+    open_bg: Color32::from_rgb(42, 50, 63),
+    tab_active: Color32::from_rgb(33, 40, 52),
+    tab_hover: Color32::from_rgb(27, 32, 41),
+    palette_hover: Color32::from_rgb(36, 43, 55),
+    close_hover: Color32::from_rgb(70, 42, 48),
+    close_hover_text: Color32::WHITE,
+    overlay_bg: Color32::from_rgba_premultiplied(17, 21, 27, 230),
+    overlay_border: Color32::from_rgb(45, 53, 66),
+    accent: Color32::from_rgb(244, 198, 78),
+    accent_hover: Color32::from_rgb(255, 214, 107),
+    accent_soft: Color32::from_rgb(58, 49, 26),
+    accent_stroke: Color32::from_rgb(244, 198, 78),
+    accent_text: Color32::from_rgb(247, 206, 101),
+    on_accent: Color32::from_rgb(28, 23, 7),
+    selection_bg: Color32::from_rgba_premultiplied(61, 50, 20, 64),
+    green: Color32::from_rgb(102, 207, 149),
+    amber: Color32::from_rgb(242, 189, 88),
+    red: Color32::from_rgb(255, 133, 133),
+    success_bg: Color32::from_rgb(22, 46, 38),
+    success_border: Color32::from_rgb(52, 120, 86),
+    success_text: Color32::from_rgb(190, 240, 212),
+    warning_bg: Color32::from_rgb(50, 42, 24),
+    warning_border: Color32::from_rgb(124, 98, 42),
+    warning_text: Color32::from_rgb(250, 225, 160),
+    danger_bg: Color32::from_rgb(52, 28, 32),
+    danger_border: Color32::from_rgb(140, 62, 68),
+    danger_text: Color32::from_rgb(255, 205, 205),
+    danger_button_bg: Color32::from_rgb(64, 32, 36),
+    danger_button_border: Color32::from_rgb(110, 50, 56),
+    danger_button_text: Color32::from_rgb(255, 210, 210),
+    logo_bg: Color32::from_rgb(51, 43, 24),
+    canvas: Color32::from_rgb(14, 17, 22),
+    grid_minor: Color32::from_rgb(24, 29, 37),
+    grid_major: Color32::from_rgb(33, 40, 51),
+    lane_border: Color32::from_rgb(40, 48, 61),
+    lane_outer: Color32::from_rgb(52, 62, 78),
+    lane_header: Color32::from_rgb(27, 33, 44),
+    lane_text: Color32::from_rgb(176, 188, 208),
+    lane_even: Color32::from_rgb(21, 26, 33),
+    lane_odd: Color32::from_rgb(18, 22, 28),
+    flow_line: Color32::from_rgb(126, 140, 162),
+    flow_label_bg: Color32::from_rgb(20, 25, 33),
+    flow_label_border: Color32::from_rgb(48, 58, 74),
+    node_fill: Color32::from_rgb(35, 42, 54),
+    node_outline: Color32::from_rgb(66, 78, 97),
+    node_outline_hover: Color32::from_rgb(110, 125, 150),
+    node_text: Color32::from_rgb(231, 236, 244),
+    event_fill: Color32::from_rgb(26, 32, 41),
+    gateway_fill: Color32::from_rgb(44, 39, 56),
+    note_text: Color32::from_rgb(168, 180, 198),
+    minimap_bg: Color32::from_rgb(12, 15, 20),
+    minimap_lane: Color32::from_rgb(25, 31, 41),
+    minimap_lane_border: Color32::from_rgb(40, 48, 62),
+    minimap_flow: Color32::from_rgb(74, 86, 106),
 };
 
-pub const PANEL: Color32 = Color32::from_rgb(23, 27, 34);
-pub const PANEL_2: Color32 = Color32::from_rgb(29, 34, 43);
-pub const CARD: Color32 = Color32::from_rgb(35, 42, 53);
-pub const BORDER: Color32 = Color32::from_rgb(45, 53, 66);
-pub const BORDER_SOFT: Color32 = Color32::from_rgb(36, 43, 54);
-pub const TEXT: Color32 = Color32::from_rgb(231, 236, 244);
-pub const MUTED: Color32 = Color32::from_rgb(151, 162, 180);
-pub const FAINT: Color32 = Color32::from_rgb(108, 119, 136);
-pub const ACCENT: Color32 = Color32::from_rgb(82, 145, 245);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(110, 165, 255);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(38, 66, 112);
-pub const GREEN: Color32 = Color32::from_rgb(70, 190, 120);
-pub const AMBER: Color32 = Color32::from_rgb(226, 175, 68);
-pub const RED: Color32 = Color32::from_rgb(235, 96, 96);
-pub const CANVAS: Color32 = Color32::from_rgb(14, 17, 22);
-pub const CANVAS_LIGHT: Color32 = Color32::from_rgb(250, 251, 253);
+const PALETTE_LIGHT: Palette = Palette {
+    is_light: true,
+    panel: Color32::from_rgb(247, 247, 242),
+    panel_2: Color32::from_rgb(239, 239, 233),
+    card: Color32::from_rgb(255, 255, 255),
+    subtle_bg: Color32::from_rgb(255, 255, 255),
+    border: Color32::from_rgb(212, 214, 206),
+    border_soft: Color32::from_rgb(227, 229, 221),
+    text: Color32::from_rgb(28, 33, 38),
+    muted: Color32::from_rgb(79, 88, 98),
+    faint: Color32::from_rgb(98, 108, 119),
+    input_bg: Color32::from_rgb(255, 255, 255),
+    control: Color32::from_rgb(255, 255, 255),
+    control_hover: Color32::from_rgb(240, 240, 234),
+    control_stroke: Color32::from_rgb(205, 208, 199),
+    control_hover_stroke: Color32::from_rgb(163, 167, 157),
+    open_bg: Color32::from_rgb(255, 255, 255),
+    tab_active: Color32::from_rgb(255, 255, 255),
+    tab_hover: Color32::from_rgb(233, 234, 227),
+    palette_hover: Color32::from_rgb(233, 234, 227),
+    close_hover: Color32::from_rgb(251, 227, 225),
+    close_hover_text: Color32::from_rgb(142, 27, 22),
+    overlay_bg: Color32::from_rgba_premultiplied(242, 242, 239, 242),
+    overlay_border: Color32::from_rgb(207, 210, 200),
+    accent: Color32::from_rgb(255, 210, 63),
+    accent_hover: Color32::from_rgb(255, 221, 102),
+    accent_soft: Color32::from_rgb(255, 240, 186),
+    accent_stroke: Color32::from_rgb(128, 85, 0),
+    accent_text: Color32::from_rgb(111, 76, 0),
+    on_accent: Color32::from_rgb(36, 28, 6),
+    selection_bg: Color32::from_rgba_premultiplied(26, 17, 0, 52),
+    green: Color32::from_rgb(23, 107, 66),
+    amber: Color32::from_rgb(128, 85, 0),
+    red: Color32::from_rgb(180, 35, 24),
+    success_bg: Color32::from_rgb(232, 245, 237),
+    success_border: Color32::from_rgb(107, 169, 136),
+    success_text: Color32::from_rgb(20, 93, 58),
+    warning_bg: Color32::from_rgb(255, 244, 214),
+    warning_border: Color32::from_rgb(201, 155, 54),
+    warning_text: Color32::from_rgb(91, 61, 0),
+    danger_bg: Color32::from_rgb(252, 233, 231),
+    danger_border: Color32::from_rgb(213, 143, 139),
+    danger_text: Color32::from_rgb(138, 28, 21),
+    danger_button_bg: Color32::from_rgb(255, 240, 238),
+    danger_button_border: Color32::from_rgb(217, 161, 157),
+    danger_button_text: Color32::from_rgb(155, 33, 25),
+    logo_bg: Color32::from_rgb(255, 232, 163),
+    canvas: Color32::from_rgb(236, 237, 231),
+    grid_minor: Color32::from_rgb(226, 228, 220),
+    grid_major: Color32::from_rgb(209, 212, 202),
+    lane_border: Color32::from_rgb(198, 201, 191),
+    lane_outer: Color32::from_rgb(173, 177, 166),
+    lane_header: Color32::from_rgb(225, 227, 219),
+    lane_text: Color32::from_rgb(68, 80, 92),
+    lane_even: Color32::from_rgb(251, 251, 248),
+    lane_odd: Color32::from_rgb(243, 244, 239),
+    flow_line: Color32::from_rgb(82, 97, 113),
+    flow_label_bg: Color32::from_rgb(255, 255, 255),
+    flow_label_border: Color32::from_rgb(204, 209, 200),
+    node_fill: Color32::from_rgb(255, 255, 255),
+    node_outline: Color32::from_rgb(139, 150, 163),
+    node_outline_hover: Color32::from_rgb(76, 91, 107),
+    node_text: Color32::from_rgb(28, 33, 38),
+    event_fill: Color32::from_rgb(255, 255, 255),
+    gateway_fill: Color32::from_rgb(255, 248, 229),
+    note_text: Color32::from_rgb(67, 80, 94),
+    minimap_bg: Color32::from_rgb(250, 250, 246),
+    minimap_lane: Color32::from_rgb(244, 244, 238),
+    minimap_lane_border: Color32::from_rgb(211, 214, 205),
+    minimap_flow: Color32::from_rgb(123, 135, 150),
+};
 
-pub fn apply_style(ctx: &egui::Context) {
+fn theme_id() -> egui::Id {
+    egui::Id::new("gutoflow.active_theme")
+}
+
+pub fn active_theme(ctx: &Context) -> Theme {
+    ctx.data(|data| data.get_temp::<Theme>(theme_id()))
+        .unwrap_or_default()
+}
+
+pub fn palette(ctx: &Context) -> Palette {
+    active_theme(ctx).palette()
+}
+
+/// Node colours are content semantics, not chrome: the light palette darkens
+/// them so the same BPMN categories stay readable on white surfaces.
+pub fn kind_accent(kind: NodeKind, theme: Theme) -> Color32 {
+    if theme == Theme::Dark {
+        // Two dark-theme marks are nudged up just enough to pass 4.5:1 even
+        // on their own softly tinted chip background.
+        return match kind {
+            NodeKind::EndEvent => Color32::from_rgb(255, 122, 122),
+            NodeKind::ServiceTask | NodeKind::ParallelGateway => Color32::from_rgb(185, 146, 255),
+            _ => kind.accent(),
+        };
+    }
+    match kind {
+        NodeKind::StartEvent => Color32::from_rgb(20, 114, 72),
+        NodeKind::EndEvent => Color32::from_rgb(185, 42, 42),
+        NodeKind::IntermediateEvent | NodeKind::ExclusiveGateway => Color32::from_rgb(133, 88, 0),
+        NodeKind::Task => Color32::from_rgb(42, 91, 159),
+        NodeKind::UserTask => Color32::from_rgb(27, 94, 156),
+        NodeKind::ServiceTask => Color32::from_rgb(110, 63, 192),
+        NodeKind::ScriptTask => Color32::from_rgb(12, 105, 114),
+        NodeKind::SubProcess => Color32::from_rgb(47, 93, 168),
+        NodeKind::ParallelGateway => Color32::from_rgb(110, 63, 192),
+        NodeKind::InclusiveGateway => Color32::from_rgb(12, 105, 114),
+        NodeKind::TextNote => Color32::from_rgb(93, 104, 118),
+    }
+}
+
+pub fn apply_style(ctx: &egui::Context, theme: Theme) {
+    ctx.data_mut(|data| data.insert_temp(theme_id(), theme));
+    let t = theme.palette();
     let mut style = (*ctx.style()).clone();
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL;
-    v.window_fill = PANEL_2;
-    v.extreme_bg_color = Color32::from_rgb(15, 18, 23);
-    v.faint_bg_color = PANEL_2;
-    v.window_stroke = Stroke::new(1.0_f32, BORDER);
+    let mut v = if t.is_light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
+    v.panel_fill = t.panel;
+    v.window_fill = t.panel_2;
+    v.extreme_bg_color = t.input_bg;
+    v.faint_bg_color = t.panel_2;
+    v.code_bg_color = t.card;
+    v.window_stroke = Stroke::new(1.0_f32, t.border);
     v.window_corner_radius = CornerRadius::same(10);
     v.menu_corner_radius = CornerRadius::same(8);
-    v.selection.bg_fill = Color32::from_rgba_unmultiplied(82, 145, 245, 70);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    v.hyperlink_color = ACCENT;
-    v.override_text_color = Some(TEXT);
-    v.widgets.noninteractive.bg_fill = PANEL;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_SOFT);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    v.selection.bg_fill = t.selection_bg;
+    v.selection.stroke = Stroke::new(1.0_f32, t.accent_stroke);
+    v.hyperlink_color = t.accent_text;
+    v.warn_fg_color = t.amber;
+    v.error_fg_color = t.red;
+    v.override_text_color = Some(t.text);
+    v.widgets.noninteractive.bg_fill = t.panel;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.border_soft);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.text);
     v.widgets.noninteractive.corner_radius = CornerRadius::same(6);
-    v.widgets.inactive.bg_fill = Color32::from_rgb(32, 38, 48);
-    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(32, 38, 48);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 54, 68));
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    v.widgets.inactive.bg_fill = t.control;
+    v.widgets.inactive.weak_bg_fill = t.control;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, t.control_stroke);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, t.text);
     v.widgets.inactive.corner_radius = CornerRadius::same(6);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(42, 50, 63);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(42, 50, 63);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(70, 82, 101));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.hovered.bg_fill = t.control_hover;
+    v.widgets.hovered.weak_bg_fill = t.control_hover;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, t.control_hover_stroke);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, t.text);
     v.widgets.hovered.corner_radius = CornerRadius::same(6);
-    v.widgets.active.bg_fill = ACCENT_SOFT;
-    v.widgets.active.weak_bg_fill = ACCENT_SOFT;
-    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.active.bg_fill = t.accent_soft;
+    v.widgets.active.weak_bg_fill = t.accent_soft;
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, t.accent_stroke);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, t.text);
     v.widgets.active.corner_radius = CornerRadius::same(6);
-    v.widgets.open.bg_fill = Color32::from_rgb(42, 50, 63);
+    v.widgets.open.bg_fill = t.open_bg;
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, t.border);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, t.text);
     v.widgets.open.corner_radius = CornerRadius::same(6);
     style.visuals = v;
     style.spacing.item_spacing = vec2(8.0, 7.0);
@@ -299,68 +579,66 @@ pub fn kind_icon(p: &Painter, kind: NodeKind, rect: Rect, color: Color32, width:
 }
 
 pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
+    let t = palette(ui.ctx());
     ui.add(
-        Button::new(
-            RichText::new(label)
-                .size(13.0)
-                .color(Color32::WHITE)
-                .strong(),
-        )
-        .fill(ACCENT)
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(110, 160, 250)))
-        .corner_radius(7)
-        .min_size(vec2(0.0, 30.0)),
+        Button::new(RichText::new(label).size(13.0).color(t.on_accent).strong())
+            .fill(t.accent)
+            .stroke(Stroke::new(1.0_f32, t.accent_stroke))
+            .corner_radius(7)
+            .min_size(vec2(0.0, 30.0)),
     )
 }
 
 pub fn soft_button(ui: &mut Ui, label: &str) -> Response {
+    let t = palette(ui.ctx());
     ui.add(
-        Button::new(RichText::new(label).size(12.5).color(TEXT))
-            .fill(CARD)
-            .stroke(Stroke::new(1.0_f32, BORDER))
+        Button::new(RichText::new(label).size(12.5).color(t.text))
+            .fill(t.control)
+            .stroke(Stroke::new(1.0_f32, t.control_stroke))
             .corner_radius(7)
             .min_size(vec2(0.0, 28.0)),
     )
 }
 
 pub fn tiny_button(ui: &mut Ui, label: &str) -> Response {
+    let t = palette(ui.ctx());
     ui.add(
-        Button::new(RichText::new(label).size(11.5).color(TEXT))
-            .fill(Color32::from_rgb(34, 41, 52))
-            .stroke(Stroke::new(1.0_f32, BORDER_SOFT))
+        Button::new(RichText::new(label).size(11.5).color(t.text))
+            .fill(t.card)
+            .stroke(Stroke::new(1.0_f32, t.border_soft))
             .corner_radius(5)
             .min_size(vec2(0.0, 22.0)),
     )
 }
 
 pub fn danger_button(ui: &mut Ui, label: &str) -> Response {
+    let t = palette(ui.ctx());
     ui.add(
-        Button::new(
-            RichText::new(label)
-                .size(12.0)
-                .color(Color32::from_rgb(255, 210, 210)),
-        )
-        .fill(Color32::from_rgb(64, 32, 36))
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(110, 50, 56)))
-        .corner_radius(6)
-        .min_size(vec2(0.0, 26.0)),
+        Button::new(RichText::new(label).size(12.0).color(t.danger_button_text))
+            .fill(t.danger_button_bg)
+            .stroke(Stroke::new(1.0_f32, t.danger_button_border))
+            .corner_radius(6)
+            .min_size(vec2(0.0, 26.0)),
     )
 }
 
 pub fn section_title(ui: &mut Ui, text: &str) {
+    let t = palette(ui.ctx());
     ui.add_space(4.0);
     ui.label(
         RichText::new(text.to_uppercase())
             .size(10.5)
-            .color(FAINT)
+            .color(t.faint)
             .strong(),
     );
     ui.add_space(1.0);
 }
 
 pub fn chip(ui: &mut Ui, text: &str, color: Color32) {
+    let t = palette(ui.ctx());
+    let alpha = if t.is_light { 30 } else { 44 };
     Frame {
-        fill: color.gamma_multiply(0.18),
+        fill: Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha),
         corner_radius: CornerRadius::same(20),
         inner_margin: egui::Margin::symmetric(8, 3),
         ..Default::default()

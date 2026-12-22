@@ -6,8 +6,8 @@ use crate::io;
 use crate::model::*;
 use crate::ui::*;
 use eframe::egui::{
-    self, pos2, vec2, Color32, ComboBox, CornerRadius, DragValue, FontId, Frame, Grid, Label,
-    Margin, RichText, Sense, TextEdit, Ui,
+    self, pos2, vec2, ComboBox, CornerRadius, DragValue, FontId, Frame, Grid, Label, Margin,
+    RichText, Sense, TextEdit, Ui,
 };
 
 const SWATCHES: [Option<[u8; 3]>; 8] = [
@@ -22,7 +22,8 @@ const SWATCHES: [Option<[u8; 3]>; 8] = [
 ];
 
 fn field_label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(11.5).color(MUTED));
+    let t = palette(ui.ctx());
+    ui.label(RichText::new(text).size(11.5).color(t.muted));
     ui.add_space(-3.0);
 }
 
@@ -50,6 +51,7 @@ impl App {
     }
 
     fn node_props(&mut self, ui: &mut Ui, id: Id) {
+        let t = palette(ui.ctx());
         let idx = self.active;
         let before = self.docs[idx].diagram.clone();
         let lanes: Vec<(Id, String, f32, f32)> = self.docs[idx]
@@ -64,11 +66,15 @@ impl App {
                 return;
             };
             ui.horizontal(|ui| {
-                chip(ui, n.kind.category(), n.kind.accent());
+                chip(
+                    ui,
+                    n.kind.category(),
+                    kind_accent(n.kind, active_theme(ui.ctx())),
+                );
                 ui.label(
                     RichText::new(format!("Elemento #{}", n.id))
                         .size(11.0)
-                        .color(FAINT),
+                        .color(t.faint),
                 );
             });
             ui.add_space(6.0);
@@ -159,7 +165,7 @@ impl App {
                 .num_columns(4)
                 .spacing([6.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label(RichText::new("X").size(11.5).color(MUTED));
+                    ui.label(RichText::new("X").size(11.5).color(t.muted));
                     edited |= ui
                         .add(
                             DragValue::new(&mut n.x)
@@ -167,7 +173,7 @@ impl App {
                                 .range(-10000.0..=10000.0),
                         )
                         .changed();
-                    ui.label(RichText::new("Y").size(11.5).color(MUTED));
+                    ui.label(RichText::new("Y").size(11.5).color(t.muted));
                     edited |= ui
                         .add(
                             DragValue::new(&mut n.y)
@@ -176,11 +182,11 @@ impl App {
                         )
                         .changed();
                     ui.end_row();
-                    ui.label(RichText::new("L").size(11.5).color(MUTED));
+                    ui.label(RichText::new("L").size(11.5).color(t.muted));
                     edited |= ui
                         .add(DragValue::new(&mut n.w).speed(1.0).range(20.0..=4000.0))
                         .changed();
-                    ui.label(RichText::new("A").size(11.5).color(MUTED));
+                    ui.label(RichText::new("A").size(11.5).color(t.muted));
                     edited |= ui
                         .add(DragValue::new(&mut n.h).speed(1.0).range(20.0..=4000.0))
                         .changed();
@@ -201,13 +207,14 @@ impl App {
         });
         ui.add_space(6.0);
         ui.label(
-            RichText::new("Dica: clique no elemento para criar o próximo já conectado. Duplo clique renomeia; as bolinhas azuis criam conexões.")
+            RichText::new("Dica: clique no elemento para criar o próximo já conectado. Duplo clique renomeia; as bolinhas de conexão criam setas.")
                 .size(11.0)
-                .color(FAINT),
+                .color(t.faint),
         );
     }
 
     fn flow_props(&mut self, ui: &mut Ui, fid: Id) {
+        let t = palette(ui.ctx());
         let idx = self.active;
         let before = self.docs[idx].diagram.clone();
         let (from_name, to_name) = {
@@ -231,16 +238,16 @@ impl App {
                 return;
             };
             ui.horizontal(|ui| {
-                chip(ui, "Conexão", ACCENT);
+                chip(ui, "Conexão", t.accent_text);
                 ui.label(
                     RichText::new(format!("Conexão #{}", f.id))
                         .size(11.0)
-                        .color(FAINT),
+                        .color(t.faint),
                 );
             });
             ui.add_space(6.0);
             Frame {
-                fill: CARD,
+                fill: t.card,
                 corner_radius: CornerRadius::same(7),
                 inner_margin: Margin::same(8),
                 ..Default::default()
@@ -249,7 +256,7 @@ impl App {
                 ui.label(
                     RichText::new(format!("{from_name}  ->  {to_name}"))
                         .size(12.0)
-                        .color(TEXT),
+                        .color(t.text),
                 );
             });
             ui.add_space(6.0);
@@ -264,7 +271,7 @@ impl App {
             ui.label(
                 RichText::new("O rótulo aparece sobre a linha. Em decisões, use «Sim» e «Não» para indicar cada caminho.")
                     .size(11.0)
-                    .color(FAINT),
+                    .color(t.faint),
             );
             ui.add_space(8.0);
             section_title(ui, "Trajeto");
@@ -275,13 +282,13 @@ impl App {
                     "Trajeto automático entre os elementos."
                 })
                 .size(11.5)
-                .color(MUTED),
+                .color(t.muted),
             );
             ui.add_space(2.0);
             ui.label(
-                RichText::new("Selecione a seta e arraste um trecho (ou a alça azul no meio dele) para mudar a trajetória. As pontas continuam presas aos elementos.")
+                RichText::new("Selecione a seta e arraste um trecho (ou a alça no meio dele) para mudar a trajetória. As pontas continuam presas aos elementos.")
                     .size(11.0)
-                    .color(FAINT),
+                    .color(t.faint),
             );
             if custom_route {
                 ui.add_space(4.0);
@@ -309,14 +316,15 @@ impl App {
     }
 
     fn multi_props(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         let idx = self.active;
         let ids: Vec<Id> = self.selection.iter().copied().collect();
         ui.horizontal(|ui| {
-            chip(ui, "Seleção múltipla", ACCENT);
+            chip(ui, "Seleção múltipla", t.accent_text);
             ui.label(
                 RichText::new(format!("{} elementos", ids.len()))
                     .size(11.0)
-                    .color(FAINT),
+                    .color(t.faint),
             );
         });
         ui.add_space(6.0);
@@ -418,11 +426,12 @@ impl App {
         ui.label(
             RichText::new("Shift + clique adiciona ou remove elementos da seleção. Arraste para mover todos juntos.")
                 .size(11.0)
-                .color(FAINT),
+                .color(t.faint),
         );
     }
 
     fn model_props(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         let idx = self.active;
         let before = self.docs[idx].diagram.clone();
         let mut edited = false;
@@ -473,7 +482,7 @@ impl App {
             ui.label(
                 RichText::new("Sem raias. O diagrama usa a área livre.")
                     .size(11.5)
-                    .color(FAINT),
+                    .color(t.faint),
             );
         }
         let before_lanes = self.docs[idx].diagram.clone();
@@ -498,7 +507,7 @@ impl App {
                     .changed();
                 if ui
                     .add(
-                        egui::Button::new(RichText::new("x").size(12.0).color(MUTED))
+                        egui::Button::new(RichText::new("x").size(12.0).color(t.muted))
                             .frame(false)
                             .min_size(vec2(22.0, 22.0)),
                     )
@@ -533,7 +542,7 @@ impl App {
         let events = d.nodes.iter().filter(|n| n.kind.is_event()).count();
         let gateways = d.nodes.iter().filter(|n| n.kind.is_gateway()).count();
         Frame {
-            fill: CARD,
+            fill: t.card,
             corner_radius: CornerRadius::same(8),
             inner_margin: Margin::same(10),
             ..Default::default()
@@ -550,11 +559,11 @@ impl App {
                         ("Conexões", d.flows.len()),
                         ("Raias", d.lanes.len()),
                     ] {
-                        ui.label(RichText::new(label).size(12.0).color(MUTED));
+                        ui.label(RichText::new(label).size(12.0).color(t.muted));
                         ui.label(
                             RichText::new(value.to_string())
                                 .size(12.0)
-                                .color(TEXT)
+                                .color(t.text)
                                 .strong(),
                         );
                         ui.end_row();
@@ -567,11 +576,12 @@ impl App {
                 "Selecione um elemento no diagrama para editar nome, tipo, cor e posição.",
             )
             .size(11.0)
-            .color(FAINT),
+            .color(t.faint),
         );
     }
 
     pub fn check_tab(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         let issues = self.issues.clone();
         let errors = issues
             .iter()
@@ -582,11 +592,11 @@ impl App {
 
         Frame {
             fill: if issues.is_empty() {
-                Color32::from_rgb(22, 46, 36)
+                t.success_bg
             } else if errors > 0 {
-                Color32::from_rgb(52, 28, 32)
+                t.danger_bg
             } else {
-                Color32::from_rgb(50, 42, 24)
+                t.warning_bg
             },
             corner_radius: CornerRadius::same(9),
             inner_margin: Margin::same(11),
@@ -598,13 +608,13 @@ impl App {
                 ui.label(
                     RichText::new("Modelo sem pendências")
                         .size(13.5)
-                        .color(GREEN)
+                        .color(t.green)
                         .strong(),
                 );
                 ui.label(
                     RichText::new("O fluxo tem início, fim e todos os elementos estão conectados.")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(t.muted),
                 );
             } else {
                 let title = match (errors, warnings) {
@@ -615,13 +625,13 @@ impl App {
                 ui.label(
                     RichText::new(title)
                         .size(13.5)
-                        .color(if errors > 0 { RED } else { AMBER })
+                        .color(if errors > 0 { t.red } else { t.amber })
                         .strong(),
                 );
                 ui.label(
                     RichText::new("Clique em um item para localizar o elemento no diagrama.")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(t.muted),
                 );
             }
         });
@@ -629,11 +639,11 @@ impl App {
 
         for issue in &issues {
             let color = match issue.level {
-                IssueLevel::Error => RED,
-                IssueLevel::Warning => AMBER,
+                IssueLevel::Error => t.red,
+                IssueLevel::Warning => t.amber,
             };
             let frame_resp = Frame {
-                fill: Color32::from_rgb(28, 33, 42),
+                fill: t.subtle_bg,
                 corner_radius: CornerRadius::same(7),
                 inner_margin: Margin::symmetric(8, 6),
                 ..Default::default()
@@ -645,7 +655,7 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
                     p.circle_filled(pos2(r.left() + 4.0, r.center().y), 3.4, color);
                     ui.add(
-                        Label::new(RichText::new(&issue.text).size(12.0).color(TEXT))
+                        Label::new(RichText::new(&issue.text).size(12.0).color(t.text))
                             .wrap()
                             .sense(Sense::click()),
                     );
@@ -685,11 +695,12 @@ impl App {
         ui.label(
             RichText::new("Regras verificadas automaticamente: evento de início e fim, elementos soltos, decisões com duas saídas e conexões repetidas.")
                 .size(11.0)
-                .color(FAINT),
+                .color(t.faint),
         );
     }
 
     pub fn history_tab(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         let idx = self.active;
         let undo_len = self.docs[idx].undo.len();
         let redo_len = self.docs[idx].redo.len();
@@ -705,14 +716,14 @@ impl App {
                 "Cada salvamento guarda uma versão aqui. Restaure se precisar voltar atrás.",
             )
             .size(11.0)
-            .color(FAINT),
+            .color(t.faint),
         );
         ui.add_space(8.0);
 
         let versions = self.docs[idx].versions.clone();
         if versions.is_empty() {
             Frame {
-                fill: Color32::from_rgb(28, 33, 42),
+                fill: t.subtle_bg,
                 corner_radius: CornerRadius::same(8),
                 inner_margin: Margin::same(10),
                 ..Default::default()
@@ -722,19 +733,19 @@ impl App {
                 ui.label(
                     RichText::new("Nenhuma versão guardada ainda.")
                         .size(12.0)
-                        .color(MUTED),
+                        .color(t.muted),
                 );
                 ui.label(
                     RichText::new("Salve o projeto ou use «Guardar versão agora».")
                         .size(11.0)
-                        .color(FAINT),
+                        .color(t.faint),
                 );
             });
         }
         let mut restore: Option<usize> = None;
         for (i, v) in versions.iter().enumerate() {
             Frame {
-                fill: Color32::from_rgb(28, 33, 42),
+                fill: t.subtle_bg,
                 corner_radius: CornerRadius::same(8),
                 inner_margin: Margin::same(9),
                 ..Default::default()
@@ -742,7 +753,7 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&v.label).size(12.5).color(TEXT).strong());
+                    ui.label(RichText::new(&v.label).size(12.5).color(t.text).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if tiny_button(ui, "Restaurar").clicked() {
                             restore = Some(i);
@@ -757,7 +768,7 @@ impl App {
                         v.diagram.flows.len()
                     ))
                     .size(11.0)
-                    .color(FAINT),
+                    .color(t.faint),
                 );
             });
             ui.add_space(5.0);
@@ -781,7 +792,7 @@ impl App {
         ui.add_space(6.0);
         section_title(ui, "Desfazer e refazer");
         Frame {
-            fill: CARD,
+            fill: t.card,
             corner_radius: CornerRadius::same(8),
             inner_margin: Margin::same(10),
             ..Default::default()
@@ -793,7 +804,7 @@ impl App {
                     "{undo_len} passos para desfazer · {redo_len} para refazer"
                 ))
                 .size(12.0)
-                .color(MUTED),
+                .color(t.muted),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {

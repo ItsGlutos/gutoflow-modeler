@@ -12,44 +12,143 @@ use eframe::egui::{
 use std::time::Instant;
 
 pub fn toggle_btn(ui: &mut Ui, label: &str, active: bool) -> Response {
+    let t = palette(ui.ctx());
     ui.add(
         Button::new(
             RichText::new(label)
                 .size(12.0)
-                .color(if active { Color32::WHITE } else { MUTED })
+                .color(if active { t.text } else { t.muted })
                 .strong(),
         )
         .fill(if active {
-            ACCENT_SOFT
+            t.accent_soft
         } else {
             Color32::TRANSPARENT
         })
         .stroke(Stroke::new(
             1.0_f32,
-            if active { ACCENT } else { Color32::TRANSPARENT },
+            if active {
+                t.accent_stroke
+            } else {
+                Color32::TRANSPARENT
+            },
         ))
         .corner_radius(6)
         .min_size(vec2(0.0, 26.0)),
     )
 }
 
-fn draw_logo(p: &egui::Painter, rect: Rect) {
+fn draw_logo(p: &egui::Painter, rect: Rect, t: &Palette) {
     rrect_stroke(
         p,
         rect,
         8.0,
-        Color32::from_rgb(33, 60, 104),
-        Stroke::new(1.0_f32, ACCENT),
+        t.logo_bg,
+        Stroke::new(1.0_f32, t.accent_stroke),
     );
     let a = rect.left_top() + vec2(8.0, 9.0);
     let b = rect.left_top() + vec2(20.0, 9.0);
     let c = rect.left_top() + vec2(14.0, 20.0);
-    p.line_segment([a, b], Stroke::new(1.6_f32, ACCENT));
-    p.line_segment([b, c], Stroke::new(1.6_f32, ACCENT));
-    p.line_segment([a, c], Stroke::new(1.6_f32, ACCENT));
-    p.circle_filled(a, 3.2, Color32::from_rgb(110, 225, 170));
-    p.circle_filled(b, 3.2, ACCENT_HOVER);
-    p.circle_filled(c, 3.2, Color32::from_rgb(242, 190, 92));
+    p.line_segment([a, b], Stroke::new(1.6_f32, t.accent_stroke));
+    p.line_segment([b, c], Stroke::new(1.6_f32, t.accent_stroke));
+    p.line_segment([a, c], Stroke::new(1.6_f32, t.accent_stroke));
+    p.circle_filled(a, 3.2, t.green);
+    p.circle_filled(b, 3.2, t.accent);
+    p.circle_filled(c, 3.2, t.amber);
+}
+
+/// Sun for "go light", crescent for "go dark". Both are drawn by code so the
+/// button stays crisp at every scale and needs no icon font.
+fn draw_theme_icon(p: &egui::Painter, center: Pos2, target: Theme, color: Color32, bg: Color32) {
+    let stroke = Stroke::new(1.6_f32, color);
+    if target == Theme::Light {
+        p.circle_stroke(center, 3.1, stroke);
+        for i in 0..8 {
+            let angle = std::f32::consts::TAU * i as f32 / 8.0;
+            let dir = vec2(angle.cos(), angle.sin());
+            p.line_segment([center + dir * 5.2, center + dir * 6.9], stroke);
+        }
+    } else {
+        p.circle_stroke(center, 5.8, stroke);
+        p.circle_filled(center + vec2(2.9, -2.7), 5.15, bg);
+    }
+}
+
+fn theme_toggle_button(ui: &mut Ui, current: Theme) -> Response {
+    let target = current.toggled();
+    let label = if target == Theme::Light {
+        "Tema claro"
+    } else {
+        "Tema escuro"
+    };
+    let t = palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(116.0, 32.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+    });
+    let hot = response.hovered() || response.has_focus();
+    let pressed = response.is_pointer_button_down_on();
+    let bg = if pressed {
+        t.accent_soft
+    } else if hot {
+        t.control_hover
+    } else {
+        t.control
+    };
+    let border = if hot {
+        t.accent_stroke
+    } else {
+        t.control_stroke
+    };
+    let p = ui.painter();
+    rrect_stroke(
+        p,
+        rect,
+        8.0,
+        bg,
+        Stroke::new(
+            if response.has_focus() {
+                2.0_f32
+            } else {
+                1.0_f32
+            },
+            border,
+        ),
+    );
+    let icon = if hot || pressed {
+        t.accent_text
+    } else {
+        t.text
+    };
+    draw_theme_icon(
+        p,
+        pos2(rect.left() + 19.0, rect.center().y),
+        target,
+        icon,
+        bg,
+    );
+    text_left(
+        ui,
+        p,
+        Rect::from_min_max(
+            pos2(rect.left() + 36.0, rect.top()),
+            pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        label,
+        12.0,
+        t.text,
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.on_hover_text(format!(
+        "Alternar para o tema {} (Ctrl+Shift+L)",
+        if target == Theme::Light {
+            "claro"
+        } else {
+            "escuro"
+        }
+    ))
 }
 
 fn tab_widget(
@@ -59,8 +158,9 @@ fn tab_widget(
     active: bool,
     index: usize,
 ) -> (Response, bool) {
+    let t = palette(ui.ctx());
     let text_w = ui.fonts(|f| {
-        f.layout_no_wrap(title.to_string(), FontId::proportional(12.5), TEXT)
+        f.layout_no_wrap(title.to_string(), FontId::proportional(12.5), t.text)
             .size()
             .x
     });
@@ -68,9 +168,9 @@ fn tab_widget(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     let p = ui.painter().clone();
     let bg = if active {
-        Color32::from_rgb(33, 40, 52)
+        t.tab_active
     } else if resp.hovered() {
-        Color32::from_rgb(27, 32, 41)
+        t.tab_hover
     } else {
         Color32::TRANSPARENT
     };
@@ -79,7 +179,14 @@ fn tab_widget(
         rect,
         8.0,
         bg,
-        Stroke::new(1.0_f32, if active { BORDER } else { Color32::TRANSPARENT }),
+        Stroke::new(
+            1.0_f32,
+            if active {
+                t.border
+            } else {
+                Color32::TRANSPARENT
+            },
+        ),
     );
     if active {
         rrect(
@@ -89,7 +196,7 @@ fn tab_widget(
                 vec2(rect.width() - 20.0, 2.5),
             ),
             1.0,
-            ACCENT,
+            t.accent_stroke,
         );
     }
     text_left(
@@ -101,10 +208,10 @@ fn tab_widget(
         ),
         title,
         12.5,
-        if active { TEXT } else { MUTED },
+        if active { t.text } else { t.muted },
     );
     if dirty {
-        p.circle_filled(pos2(rect.right() - 25.0, rect.center().y), 3.0, AMBER);
+        p.circle_filled(pos2(rect.right() - 25.0, rect.center().y), 3.0, t.amber);
     }
     let close_rect = Rect::from_center_size(
         pos2(rect.right() - 13.0, rect.center().y),
@@ -116,12 +223,12 @@ fn tab_widget(
         Sense::click(),
     );
     let xcol = if close_resp.hovered() {
-        Color32::WHITE
+        t.close_hover_text
     } else {
-        FAINT
+        t.faint
     };
     if close_resp.hovered() {
-        rrect(&p, close_rect, 5.0, Color32::from_rgb(70, 42, 48));
+        rrect(&p, close_rect, 5.0, t.close_hover);
     }
     let c = close_rect.center();
     let s = 3.6;
@@ -137,13 +244,15 @@ fn tab_widget(
 }
 
 fn palette_item(ui: &mut Ui, kind: NodeKind, armed: bool, dragging: bool) -> Response {
+    let t = palette(ui.ctx());
+    let theme = active_theme(ui.ctx());
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 33.0), Sense::click_and_drag());
     let p = ui.painter().clone();
     let bg = if armed || dragging {
-        ACCENT_SOFT
+        t.accent_soft
     } else if resp.hovered() {
-        Color32::from_rgb(36, 43, 55)
+        t.palette_hover
     } else {
         Color32::TRANSPARENT
     };
@@ -155,9 +264,9 @@ fn palette_item(ui: &mut Ui, kind: NodeKind, armed: bool, dragging: bool) -> Res
         Stroke::new(
             1.0_f32,
             if armed || dragging {
-                ACCENT
+                t.accent_stroke
             } else if resp.hovered() {
-                BORDER
+                t.border
             } else {
                 Color32::TRANSPARENT
             },
@@ -165,7 +274,7 @@ fn palette_item(ui: &mut Ui, kind: NodeKind, armed: bool, dragging: bool) -> Res
     );
     let icon_rect =
         Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(19.0));
-    kind_icon(&p, kind, icon_rect, kind.accent(), 1.5);
+    kind_icon(&p, kind, icon_rect, kind_accent(kind, theme), 1.5);
     text_left(
         ui,
         &p,
@@ -175,11 +284,7 @@ fn palette_item(ui: &mut Ui, kind: NodeKind, armed: bool, dragging: bool) -> Res
         ),
         kind.label(),
         12.5,
-        if armed || dragging {
-            Color32::WHITE
-        } else {
-            TEXT
-        },
+        t.text,
     );
     resp.on_hover_text(format!(
         "{} — arraste até o diagrama ou clique para escolher",
@@ -191,11 +296,13 @@ impl App {
     // ---------- Top bar ----------
 
     pub fn top_bar(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let frame = Frame {
-            fill: PANEL,
+            fill: t.panel,
             inner_margin: Margin::symmetric(12, 0),
             ..Default::default()
         };
+        let mut toggle_theme = false;
         egui::TopBottomPanel::top("topbar")
             .exact_height(50.0)
             .frame(frame)
@@ -206,6 +313,11 @@ impl App {
                         .clicked()
                     {
                         self.save_active(false);
+                    }
+                    let theme_button = theme_toggle_button(ui, self.theme);
+                    self.theme_toggle_rect = theme_button.rect;
+                    if theme_button.clicked() {
+                        toggle_theme = true;
                     }
                     if soft_button(ui, "Salvar como")
                         .on_hover_text("Escolher outro nome ou pasta (Ctrl+Shift+S)")
@@ -243,16 +355,16 @@ impl App {
 
                     ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                        draw_logo(ui.painter(), r);
+                        draw_logo(ui.painter(), r, &t);
                         ui.add_space(2.0);
                         ui.vertical(|ui| {
                             ui.add_space(5.0);
-                            ui.label(RichText::new("GutoFlow").size(15.0).strong().color(TEXT));
+                            ui.label(RichText::new("GutoFlow").size(15.0).strong().color(t.text));
                             ui.add_space(-4.0);
                             ui.label(
                                 RichText::new("MODELADOR BPMN")
                                     .size(8.5)
-                                    .color(FAINT)
+                                    .color(t.faint)
                                     .strong(),
                             );
                         });
@@ -311,13 +423,17 @@ impl App {
                     });
                 });
             });
+        if toggle_theme {
+            self.toggle_theme(ctx);
+        }
     }
 
     // ---------- Toolbar ----------
 
     pub fn toolbar(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let frame = Frame {
-            fill: PANEL_2,
+            fill: t.panel_2,
             inner_margin: Margin::symmetric(10, 0),
             ..Default::default()
         };
@@ -406,7 +522,7 @@ impl App {
                                 Button::new(
                                     RichText::new(format!("{:.0}%", self.view.zoom * 100.0))
                                         .size(12.0)
-                                        .color(TEXT),
+                                        .color(t.text),
                                 )
                                 .frame(false),
                             )
@@ -460,8 +576,9 @@ impl App {
         let zoom = self.view.zoom;
         let autosaved = self.autosaved_label.clone();
         let autosave_on = self.autosave;
+        let t = palette(ctx);
         let frame = Frame {
-            fill: PANEL,
+            fill: t.panel,
             inner_margin: Margin::symmetric(12, 0),
             ..Default::default()
         };
@@ -475,7 +592,7 @@ impl App {
                     p.circle_filled(
                         pos2(r.left() + 4.0, r.center().y),
                         3.5,
-                        if dirty { AMBER } else { GREEN },
+                        if dirty { t.amber } else { t.green },
                     );
                     ui.label(
                         RichText::new(if dirty {
@@ -484,12 +601,12 @@ impl App {
                             "Tudo salvo"
                         })
                         .size(11.5)
-                        .color(if dirty { AMBER } else { GREEN }),
+                        .color(if dirty { t.amber } else { t.green }),
                     );
                     ui.label(
                         RichText::new(format!("· {path_label}"))
                             .size(11.5)
-                            .color(FAINT),
+                            .color(t.faint),
                     );
                     ui.separator();
                     ui.label(
@@ -497,14 +614,14 @@ impl App {
                             "{n_nodes} elementos · {n_flows} conexões · {n_lanes} raias"
                         ))
                         .size(11.5)
-                        .color(MUTED),
+                        .color(t.muted),
                     );
                     ui.separator();
                     if errors == 0 && warnings == 0 {
                         ui.label(
                             RichText::new("Modelo sem pendências")
                                 .size(11.5)
-                                .color(GREEN),
+                                .color(t.green),
                         );
                     } else {
                         let txt = if errors > 0 && warnings > 0 {
@@ -517,9 +634,9 @@ impl App {
                         let resp = ui
                             .add(
                                 Button::new(RichText::new(txt).size(11.5).color(if errors > 0 {
-                                    RED
+                                    t.red
                                 } else {
-                                    AMBER
+                                    t.amber
                                 }))
                                 .frame(false),
                             )
@@ -532,22 +649,22 @@ impl App {
                         ui.label(
                             RichText::new(format!("{fps} fps · {:.0}%", zoom * 100.0))
                                 .size(11.5)
-                                .color(FAINT),
+                                .color(t.faint),
                         );
                         ui.separator();
                         let auto_txt = if !autosave_on {
                             "Autosave desligado".to_string()
-                        } else if let Some(t) = &autosaved {
-                            format!("Autosave {t}")
+                        } else if let Some(stamp) = &autosaved {
+                            format!("Autosave {stamp}")
                         } else {
                             "Autosave ligado".to_string()
                         };
-                        ui.label(RichText::new(auto_txt).size(11.5).color(FAINT));
-                        if let Some(t) = &saved_at {
+                        ui.label(RichText::new(auto_txt).size(11.5).color(t.faint));
+                        if let Some(stamp) = &saved_at {
                             ui.label(
-                                RichText::new(format!("Salvo às {t}"))
+                                RichText::new(format!("Salvo às {stamp}"))
                                     .size(11.5)
-                                    .color(FAINT),
+                                    .color(t.faint),
                             );
                         }
                     });
@@ -558,8 +675,9 @@ impl App {
     // ---------- Palette ----------
 
     pub fn left_panel(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let frame = Frame {
-            fill: PANEL,
+            fill: t.panel,
             inner_margin: Margin::symmetric(12, 10),
             ..Default::default()
         };
@@ -569,9 +687,9 @@ impl App {
             .frame(frame)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Elementos").size(14.0).strong().color(TEXT));
+                    ui.label(RichText::new("Elementos").size(14.0).strong().color(t.text));
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("BPMN 2.0").size(10.5).color(FAINT));
+                        ui.label(RichText::new("BPMN 2.0").size(10.5).color(t.faint));
                     });
                 });
                 ui.add_space(2.0);
@@ -633,14 +751,14 @@ impl App {
                                 rect,
                                 7.0,
                                 if resp.hovered() {
-                                    Color32::from_rgb(36, 43, 55)
+                                    t.palette_hover
                                 } else {
                                     Color32::TRANSPARENT
                                 },
                                 Stroke::new(
                                     1.0_f32,
                                     if resp.hovered() {
-                                        BORDER
+                                        t.border
                                     } else {
                                         Color32::TRANSPARENT
                                     },
@@ -650,13 +768,18 @@ impl App {
                                 pos2(rect.left() + 20.0, rect.center().y),
                                 vec2(18.0, 14.0),
                             );
-                            outline(&p, icon_rect, 3.0, Stroke::new(1.5_f32, ACCENT));
+                            outline(
+                                &p,
+                                icon_rect,
+                                3.0,
+                                Stroke::new(1.5_f32, t.accent_stroke),
+                            );
                             p.line_segment(
                                 [
                                     pos2(icon_rect.left(), icon_rect.center().y),
                                     pos2(icon_rect.right(), icon_rect.center().y),
                                 ],
-                                Stroke::new(1.2_f32, ACCENT),
+                                Stroke::new(1.2_f32, t.accent_stroke),
                             );
                             text_left(
                                 ui,
@@ -667,7 +790,7 @@ impl App {
                                 ),
                                 "Adicionar raia",
                                 12.5,
-                                TEXT,
+                                t.text,
                             );
                             if resp.on_hover_text("Cria uma nova faixa horizontal no diagrama").clicked() {
                                 self.add_lane();
@@ -685,7 +808,7 @@ impl App {
                 ui.label(
                     RichText::new("Arraste para o quadro ou clique para escolher. Duplo clique no quadro abre a busca rápida. Arraste um elemento do quadro até aqui para excluir.")
                         .size(10.5)
-                        .color(FAINT),
+                        .color(t.faint),
                 );
             });
         self.palette_rect = panel.response.rect;
@@ -694,8 +817,9 @@ impl App {
     // ---------- Inspector shell ----------
 
     pub fn right_panel(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let frame = Frame {
-            fill: PANEL,
+            fill: t.panel,
             inner_margin: Margin::symmetric(12, 10),
             ..Default::default()
         };
@@ -714,13 +838,21 @@ impl App {
                         let btn = Button::new(
                             RichText::new(label)
                                 .size(11.8)
-                                .color(if active { Color32::WHITE } else { MUTED })
+                                .color(if active { t.text } else { t.muted })
                                 .strong(),
                         )
-                        .fill(if active { CARD } else { Color32::TRANSPARENT })
+                        .fill(if active {
+                            t.tab_active
+                        } else {
+                            Color32::TRANSPARENT
+                        })
                         .stroke(Stroke::new(
                             1.0_f32,
-                            if active { BORDER } else { Color32::TRANSPARENT },
+                            if active {
+                                t.border
+                            } else {
+                                Color32::TRANSPARENT
+                            },
                         ))
                         .corner_radius(6);
                         if ui.add(btn).clicked() {
@@ -758,11 +890,12 @@ impl App {
     // ---------- Menus ----------
 
     pub fn menu_exportar(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         ui.set_min_width(260.0);
         ui.label(
             RichText::new("SALVAR UMA CÓPIA EM OUTRO FORMATO")
                 .size(10.0)
-                .color(FAINT)
+                .color(t.faint)
                 .strong(),
         );
         ui.add_space(2.0);
@@ -801,6 +934,7 @@ impl App {
     }
 
     pub fn menu_arquivo(&mut self, ui: &mut Ui) {
+        let t = palette(ui.ctx());
         ui.set_min_width(260.0);
         if ui
             .add(Button::new("Novo diagrama").shortcut_text("Ctrl+N"))
@@ -822,7 +956,7 @@ impl App {
                 ui.label(
                     RichText::new("Nenhum arquivo recente")
                         .size(12.0)
-                        .color(FAINT),
+                        .color(t.faint),
                 );
             }
             for r in &recent {
@@ -966,6 +1100,19 @@ impl App {
         {
             ui.close_menu();
             self.zoom_by(1.0 / 1.2);
+        }
+        ui.separator();
+        let theme_action = if self.theme == Theme::Dark {
+            "Tema claro"
+        } else {
+            "Tema escuro"
+        };
+        if ui
+            .add(Button::new(theme_action).shortcut_text("Ctrl+Shift+L"))
+            .clicked()
+        {
+            ui.close_menu();
+            self.toggle_theme(ui.ctx());
         }
         ui.separator();
         if ui

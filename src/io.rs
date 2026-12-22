@@ -3,6 +3,7 @@
 
 use crate::model::{Diagram, Flow, Lane, Node, NodeKind, LANE_WIDTH};
 use crate::routing;
+use crate::ui::Theme;
 use eframe::egui;
 use eframe::egui::{pos2, Pos2};
 use serde::{Deserialize, Serialize};
@@ -823,6 +824,10 @@ pub struct Config {
     pub snap: bool,
     #[serde(default)]
     pub precision: bool,
+    /// Missing in configs from older versions, which therefore open in the
+    /// original dark theme.
+    #[serde(default)]
+    pub theme: Theme,
 }
 
 impl Default for Config {
@@ -833,6 +838,7 @@ impl Default for Config {
             grid: true,
             snap: true,
             precision: false,
+            theme: Theme::Dark,
         }
     }
 }
@@ -1064,8 +1070,17 @@ mod tests {
         assert!(!cfg.grid);
         assert!(cfg.snap);
         assert!(!cfg.precision, "old config defaults Precision to off");
+        assert_eq!(
+            cfg.theme,
+            Theme::Dark,
+            "old configs without a theme keep the original dark look"
+        );
         fs::write(&cfg_path, r#"{"precision":true}"#).unwrap();
-        assert!(read_config_file(&cfg_path).unwrap().precision);
+        let cfg = read_config_file(&cfg_path).unwrap();
+        assert!(cfg.precision);
+        assert_eq!(cfg.theme, Theme::Dark);
+        fs::write(&cfg_path, r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(read_config_file(&cfg_path).unwrap().theme, Theme::Light);
         fs::write(&cfg_path, "não é json").unwrap();
         assert!(read_config_file(&cfg_path).is_none());
     }

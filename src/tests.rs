@@ -10,7 +10,24 @@ use crate::overlays;
 use crate::routing;
 use crate::ui;
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, ViewportId};
+use std::sync::Once;
 use std::time::Duration;
+
+static ISOLATE_APPDATA: Once = Once::new();
+
+/// UI tests may click preference toggles. Keep those writes in a temporary
+/// folder instead of changing the preferences of the person running the tests.
+fn isolate_appdata() {
+    ISOLATE_APPDATA.call_once(|| {
+        let dir = std::env::temp_dir().join(format!(
+            "gutoflow-modeler-tests-appdata-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("APPDATA", dir);
+    });
+}
 
 struct Harness {
     ctx: egui::Context,
@@ -21,14 +38,16 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        isolate_appdata();
         let ctx = egui::Context::default();
-        ui::apply_style(&ctx);
+        ui::apply_style(&ctx, ui::Theme::Dark);
         let cfg = io::Config {
             recent: Vec::new(),
             autosave: false,
             grid: true,
             snap: true,
             precision: false,
+            theme: ui::Theme::Dark,
         };
         let app = App::from_config(&ctx, cfg, None, None, false);
         let mut h = Self {
@@ -644,13 +663,14 @@ fn large_diagram_stays_responsive_and_consistent() {
 
     // Rendering a frame of the big diagram headlessly also completes quickly.
     let ctx = egui::Context::default();
-    ui::apply_style(&ctx);
+    ui::apply_style(&ctx, ui::Theme::Dark);
     let cfg = io::Config {
         recent: Vec::new(),
         autosave: false,
         grid: true,
         snap: true,
         precision: false,
+        theme: ui::Theme::Dark,
     };
     let mut app = App::from_config(&ctx, cfg, None, None, false);
     app.docs[0].diagram = d;
@@ -1104,4 +1124,66 @@ fn dragging_near_an_existing_alignment_magnetizes_and_draws_the_ruler() {
         stationary.center().y
     );
     assert!(h.app.docs[h.app.active].dirty);
+}
+
+#[test]
+fn theme_button_shortcut_and_restart_keep_the_chosen_palette() {
+    let mut h = Harness::new();
+    assert_eq!(h.app.theme, ui::Theme::Dark);
+    let toggle = h.app.theme_toggle_rect;
+    assert!(toggle.is_positive(), "the theme button has a real hit area");
+    assert!(
+        toggle.bottom() < h.app.canvas_rect.top() && toggle.width() >= 100.0,
+        "the button lives in the always-visible top bar: {toggle:?}"
+    );
+    let undo_before = h.app.docs[h.app.active].undo.len();
+    let redo_before = h.app.docs[h.app.active].redo.len();
+    let dirty_before = h.app.docs[h.app.active].dirty;
+
+    h.click_at(toggle.center());
+    h.idle(2);
+    assert_eq!(h.app.theme, ui::Theme::Light);
+    assert_eq!(ui::active_theme(&h.ctx), ui::Theme::Light);
+    assert!(ui::palette(&h.ctx).is_light);
+    assert!(!h.ctx.style().visuals.dark_mode);
+    assert_eq!(io::load_config().theme, ui::Theme::Light);
+    assert_eq!(
+        h.app.docs[h.app.active].undo.len(),
+        undo_before,
+        "changing the theme is not a diagram edit"
+    );
+    assert_eq!(h.app.docs[h.app.active].redo.len(), redo_before);
+    assert_eq!(h.app.docs[h.app.active].dirty, dirty_before);
+
+    h.click_at(h.app.theme_toggle_rect.center());
+    h.idle(2);
+    assert_eq!(h.app.theme, ui::Theme::Dark);
+    assert_eq!(ui::active_theme(&h.ctx), ui::Theme::Dark);
+    assert!(h.ctx.style().visuals.dark_mode);
+    assert_eq!(io::load_config().theme, ui::Theme::Dark);
+
+    // The shortcut works even when a text field is focused.
+    let command_shift = Modifiers {
+        command: true,
+        shift: true,
+        ..Modifiers::NONE
+    };
+    h.key(Key::L, command_shift);
+    assert_eq!(h.app.theme, ui::Theme::Light);
+    assert_eq!(io::load_config().theme, ui::Theme::Light);
+
+    // Selecting content in the light theme still exercises all canvas overlays.
+    let target = h.node("Solicitar compra");
+    h.click(target.center());
+    h.idle(2);
+    assert!(h.app.quick_next.is_some());
+    assert_eq!(ui::active_theme(&h.ctx), ui::Theme::Light);
+    h.key(Key::Escape, Modifiers::NONE);
+
+    // A fresh session loads both the saved theme and its full palette.
+    let ctx = egui::Context::default();
+    let app = App::from_config(&ctx, io::load_config(), None, None, false);
+    assert_eq!(app.theme, ui::Theme::Light);
+    assert_eq!(ui::active_theme(&ctx), ui::Theme::Light);
+    assert!(ui::palette(&ctx).is_light);
 }

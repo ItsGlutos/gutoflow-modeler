@@ -66,6 +66,7 @@ impl App {
     }
 
     fn breadcrumb(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         if self.canvas_rect.width() < 100.0 {
             return;
         }
@@ -86,33 +87,33 @@ impl App {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 Frame {
-                    fill: Color32::from_rgba_unmultiplied(19, 23, 30, 226),
-                    stroke: Stroke::new(1.0_f32, BORDER_SOFT),
+                    fill: t.overlay_bg,
+                    stroke: Stroke::new(1.0_f32, t.border_soft),
                     corner_radius: CornerRadius::same(8),
                     inner_margin: Margin::symmetric(10, 5),
                     ..Default::default()
                 }
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Diagrama").size(11.0).color(FAINT));
-                        ui.label(RichText::new("/").size(11.0).color(FAINT));
-                        ui.label(RichText::new(&name).size(12.0).color(TEXT).strong());
-                        ui.label(RichText::new("· BPMN 2.0").size(11.0).color(FAINT));
+                        ui.label(RichText::new("Diagrama").size(11.0).color(t.faint));
+                        ui.label(RichText::new("/").size(11.0).color(t.faint));
+                        ui.label(RichText::new(&name).size(12.0).color(t.text).strong());
+                        ui.label(RichText::new("· BPMN 2.0").size(11.0).color(t.faint));
                         if turbo {
-                            chip(ui, "Modo turbo", AMBER);
+                            chip(ui, "Modo turbo", t.amber);
                         }
                         if precision {
-                            chip(ui, "Precisão", ACCENT_HOVER);
+                            chip(ui, "Precisão", t.accent_text);
                         }
                         match tool {
                             Tool::Connect => {
-                                chip(ui, "Conectar: clique em dois elementos", ACCENT);
+                                chip(ui, "Conectar: clique em dois elementos", t.accent_text);
                             }
                             Tool::Place(k) => {
                                 chip(
                                     ui,
                                     &format!("Inserir {} · clique no quadro", k.short_label()),
-                                    ACCENT,
+                                    t.accent_text,
                                 );
                             }
                             Tool::Select => {}
@@ -123,6 +124,7 @@ impl App {
     }
 
     fn zoom_bar(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         if self.canvas_rect.width() < 200.0 {
             return;
         }
@@ -133,8 +135,8 @@ impl App {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 Frame {
-                    fill: Color32::from_rgba_unmultiplied(19, 23, 30, 232),
-                    stroke: Stroke::new(1.0_f32, BORDER),
+                    fill: t.overlay_bg,
+                    stroke: Stroke::new(1.0_f32, t.overlay_border),
                     corner_radius: CornerRadius::same(9),
                     inner_margin: Margin::symmetric(6, 4),
                     ..Default::default()
@@ -153,7 +155,7 @@ impl App {
                                 Button::new(
                                     RichText::new(format!("{:.0}%", self.view.zoom * 100.0))
                                         .size(12.0)
-                                        .color(TEXT),
+                                        .color(t.text),
                                 )
                                 .frame(false)
                                 .min_size(vec2(46.0, 22.0)),
@@ -184,6 +186,8 @@ impl App {
     }
 
     fn minimap(&mut self, ctx: &Context) {
+        let t = palette(ctx);
+        let theme = active_theme(ctx);
         if self.canvas_rect.width() < 420.0 || self.canvas_rect.height() < 260.0 {
             return;
         }
@@ -197,8 +201,8 @@ impl App {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 Frame {
-                    fill: Color32::from_rgba_unmultiplied(19, 23, 30, 236),
-                    stroke: Stroke::new(1.0_f32, BORDER),
+                    fill: t.overlay_bg,
+                    stroke: Stroke::new(1.0_f32, t.overlay_border),
                     corner_radius: CornerRadius::same(9),
                     inner_margin: Margin::same(6),
                     ..Default::default()
@@ -206,7 +210,7 @@ impl App {
                 .show(ui, |ui| {
                     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
                     let p = ui.painter().clone();
-                    rrect(&p, rect, 5.0, Color32::from_rgb(12, 15, 20));
+                    rrect(&p, rect, 5.0, t.minimap_bg);
                     let sc = (rect.width() / bounds.width())
                         .min(rect.height() / bounds.height())
                         .max(0.0001);
@@ -218,29 +222,26 @@ impl App {
                             map(pos2(0.0, lane.y)),
                             map(pos2(LANE_WIDTH, lane.y + lane.h)),
                         );
-                        p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(25, 31, 41));
+                        p.rect_filled(r, CornerRadius::ZERO, t.minimap_lane);
                         p.rect_stroke(
                             r,
                             CornerRadius::ZERO,
-                            Stroke::new(1.0_f32, Color32::from_rgb(40, 48, 62)),
+                            Stroke::new(1.0_f32, t.minimap_lane_border),
                             StrokeKind::Inside,
                         );
                     }
                     for f in &d.flows {
                         let pts: Vec<egui::Pos2> = d.flow_points(f).into_iter().map(map).collect();
                         if pts.len() >= 2 {
-                            p.add(egui::Shape::line(
-                                pts,
-                                Stroke::new(1.0_f32, Color32::from_rgb(74, 86, 106)),
-                            ));
+                            p.add(egui::Shape::line(pts, Stroke::new(1.0_f32, t.minimap_flow)));
                         }
                     }
                     for n in &d.nodes {
                         let r = egui::Rect::from_min_max(map(n.rect().min), map(n.rect().max));
                         let col = if self.selection.contains(&n.id) {
-                            ACCENT_HOVER
+                            t.accent
                         } else {
-                            n.kind.accent().gamma_multiply(0.85)
+                            kind_accent(n.kind, theme).gamma_multiply(0.9)
                         };
                         p.rect_filled(r, CornerRadius::same(1), col);
                     }
@@ -250,7 +251,7 @@ impl App {
                     p.rect_stroke(
                         vr,
                         CornerRadius::ZERO,
-                        Stroke::new(1.3_f32, ACCENT),
+                        Stroke::new(1.3_f32, t.accent_stroke),
                         StrokeKind::Inside,
                     );
                     if resp.clicked() || resp.dragged() {
@@ -260,12 +261,17 @@ impl App {
                                 self.canvas_rect.size() * 0.5 - world.to_vec2() * self.view.zoom;
                         }
                     }
-                    resp.on_hover_text("Mapa do diagrama: clique para ir até o ponto");
+                    // Keep automated screenshots deterministic even when the system
+                    // pointer happens to rest over the minimap while they are taken.
+                    if self.shot.is_none() && self.png_export.is_none() {
+                        resp.on_hover_text("Mapa do diagrama: clique para ir até o ponto");
+                    }
                 });
             });
     }
 
     fn recovery_banner(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let Some(rec) = self.recovery.clone() else {
             return;
         };
@@ -275,8 +281,8 @@ impl App {
             .anchor(Align2::CENTER_TOP, [0.0, 62.0])
             .show(ctx, |ui| {
                 Frame {
-                    fill: Color32::from_rgb(52, 42, 22),
-                    stroke: Stroke::new(1.0_f32, Color32::from_rgb(124, 98, 42)),
+                    fill: t.warning_bg,
+                    stroke: Stroke::new(1.0_f32, t.warning_border),
                     corner_radius: CornerRadius::same(10),
                     inner_margin: Margin::symmetric(14, 10),
                     ..Default::default()
@@ -289,7 +295,7 @@ impl App {
                                 rec.when
                             ))
                             .size(12.5)
-                            .color(Color32::from_rgb(250, 225, 160)),
+                            .color(t.warning_text),
                         );
                         if primary_button(ui, "Recuperar").clicked() {
                             action = 1;
@@ -326,6 +332,8 @@ impl App {
             return;
         };
         let first = qa.just_opened;
+        let t = palette(ctx);
+        let theme = active_theme(ctx);
         let mut keep = true;
         let mut add: Option<NodeKind> = None;
         let area = egui::Area::new(EguiId::new("quickadd"))
@@ -333,8 +341,8 @@ impl App {
             .fixed_pos(qa.screen + vec2(10.0, 12.0))
             .show(ctx, |ui| {
                 Frame {
-                    fill: PANEL_2,
-                    stroke: Stroke::new(1.0_f32, BORDER),
+                    fill: t.panel_2,
+                    stroke: Stroke::new(1.0_f32, t.border),
                     corner_radius: CornerRadius::same(10),
                     inner_margin: Margin::same(10),
                     ..Default::default()
@@ -344,7 +352,7 @@ impl App {
                     ui.label(
                         RichText::new("ADICIONAR ELEMENTO")
                             .size(10.0)
-                            .color(FAINT)
+                            .color(t.faint)
                             .strong(),
                     );
                     let resp = ui.add(
@@ -362,7 +370,7 @@ impl App {
                         ui.label(
                             RichText::new("Nenhum elemento encontrado.")
                                 .size(12.0)
-                                .color(FAINT),
+                                .color(t.faint),
                         );
                     }
                     for (i, k) in matches.iter().enumerate() {
@@ -375,9 +383,9 @@ impl App {
                             rect,
                             6.0,
                             if highlighted {
-                                ACCENT_SOFT
+                                t.accent_soft
                             } else if r.hovered() {
-                                CARD
+                                t.card
                             } else {
                                 Color32::TRANSPARENT
                             },
@@ -389,7 +397,7 @@ impl App {
                                 pos2(rect.left() + 16.0, rect.center().y),
                                 Vec2::splat(16.0),
                             ),
-                            k.accent(),
+                            kind_accent(*k, theme),
                             1.4,
                         );
                         text_left(
@@ -401,7 +409,7 @@ impl App {
                             ),
                             k.label(),
                             12.5,
-                            TEXT,
+                            t.text,
                         );
                         if r.clicked() {
                             add = Some(*k);
@@ -445,6 +453,8 @@ impl App {
             return;
         };
         let idx = self.active;
+        let t = palette(ctx);
+        let theme = active_theme(ctx);
         let Some(node) = self.docs[idx].diagram.node(state.source).cloned() else {
             self.quick_next_rect = egui::Rect::NOTHING;
             return;
@@ -472,7 +482,7 @@ impl App {
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                 let p = ui.painter().clone();
-                rrect_stroke(&p, rect, 11.0, PANEL_2, Stroke::new(1.0_f32, BORDER));
+                rrect_stroke(&p, rect, 11.0, t.panel_2, Stroke::new(1.0_f32, t.border));
                 rrect(
                     &p,
                     egui::Rect::from_min_size(
@@ -480,7 +490,7 @@ impl App {
                         vec2(rect.width() - NEXT_PAD * 2.0, 2.0),
                     ),
                     1.0,
-                    ACCENT,
+                    t.accent,
                 );
                 text_in_rect(
                     ui,
@@ -491,7 +501,7 @@ impl App {
                     ),
                     "CRIAR A PARTIR DE",
                     9.5,
-                    FAINT,
+                    t.faint,
                     Align2::LEFT_CENTER,
                     1,
                 );
@@ -504,7 +514,7 @@ impl App {
                     ),
                     &title,
                     13.5,
-                    TEXT,
+                    t.text,
                     Align2::LEFT_CENTER,
                     1,
                 );
@@ -516,14 +526,14 @@ impl App {
                 let close_resp =
                     ui.interact(close_rect, ui.id().with("next_close"), Sense::click());
                 if close_resp.hovered() {
-                    rrect(&p, close_rect, 6.0, CARD);
+                    rrect(&p, close_rect, 6.0, t.control_hover);
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 let cc = close_rect.center();
                 let x_col = if close_resp.hovered() {
-                    Color32::WHITE
+                    t.text
                 } else {
-                    MUTED
+                    t.muted
                 };
                 p.line_segment(
                     [cc + vec2(-4.0, -4.0), cc + vec2(4.0, 4.0)],
@@ -544,17 +554,13 @@ impl App {
                         Sense::click(),
                     );
                     let hot = resp.hovered();
-                    let bg = if hot {
-                        Color32::from_rgb(42, 50, 63)
-                    } else {
-                        Color32::from_rgb(32, 38, 48)
-                    };
+                    let bg = if hot { t.control_hover } else { t.control };
                     rrect_stroke(
                         &p,
                         tile,
                         7.0,
                         bg,
-                        Stroke::new(1.0_f32, if hot { ACCENT } else { BORDER_SOFT }),
+                        Stroke::new(1.0_f32, if hot { t.accent_stroke } else { t.border_soft }),
                     );
                     kind_icon(
                         &p,
@@ -563,7 +569,11 @@ impl App {
                             pos2(tile.left() + 18.0, tile.center().y),
                             Vec2::splat(17.0),
                         ),
-                        if hot { ACCENT_HOVER } else { kind.accent() },
+                        if hot {
+                            t.accent_text
+                        } else {
+                            kind_accent(kind, theme)
+                        },
                         1.45,
                     );
                     text_left(
@@ -575,7 +585,7 @@ impl App {
                         ),
                         kind.label(),
                         11.8,
-                        if hot { Color32::WHITE } else { TEXT },
+                        t.text,
                     );
                     if hot {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -618,6 +628,7 @@ impl App {
             return;
         }
         let panel_rect = self.palette_rect;
+        let t = palette(ctx);
         let count = match &self.drag {
             Some(crate::canvas::DragState::Move { orig, .. }) => orig.len(),
             _ => 0,
@@ -639,7 +650,12 @@ impl App {
                 p.rect_filled(
                     rect,
                     CornerRadius::ZERO,
-                    Color32::from_rgba_unmultiplied(27, 22, 29, if has_blur { 94 } else { 236 }),
+                    Color32::from_rgba_unmultiplied(
+                        t.panel.r(),
+                        t.panel.g(),
+                        t.panel.b(),
+                        if has_blur { 94 } else { 236 },
+                    ),
                 );
                 if !has_blur {
                     // Soft colour smears give the headless / fallback veil a
@@ -647,15 +663,25 @@ impl App {
                     for (offset, color) in [
                         (
                             vec2(-40.0, 120.0),
-                            Color32::from_rgba_unmultiplied(82, 145, 245, 26),
+                            Color32::from_rgba_unmultiplied(
+                                t.accent.r(),
+                                t.accent.g(),
+                                t.accent.b(),
+                                26,
+                            ),
                         ),
                         (
                             vec2(30.0, 310.0),
-                            Color32::from_rgba_unmultiplied(235, 96, 96, 25),
+                            Color32::from_rgba_unmultiplied(t.red.r(), t.red.g(), t.red.b(), 25),
                         ),
                         (
                             vec2(-20.0, 520.0),
-                            Color32::from_rgba_unmultiplied(70, 190, 120, 20),
+                            Color32::from_rgba_unmultiplied(
+                                t.green.r(),
+                                t.green.g(),
+                                t.green.b(),
+                                20,
+                            ),
                         ),
                     ] {
                         let smear =
@@ -674,7 +700,12 @@ impl App {
                     11.0,
                     Stroke::new(
                         1.7_f32,
-                        Color32::from_rgba_unmultiplied(235, 96, 96, (170.0 * pulse) as u8),
+                        Color32::from_rgba_unmultiplied(
+                            t.red.r(),
+                            t.red.g(),
+                            t.red.b(),
+                            (170.0 * pulse) as u8,
+                        ),
                     ),
                 );
                 let card = egui::Rect::from_center_size(
@@ -685,32 +716,34 @@ impl App {
                     &p,
                     card,
                     14.0,
-                    Color32::from_rgba_unmultiplied(43, 20, 26, 238),
+                    Color32::from_rgba_unmultiplied(
+                        t.danger_bg.r(),
+                        t.danger_bg.g(),
+                        t.danger_bg.b(),
+                        238,
+                    ),
                     Stroke::new(
                         1.2_f32,
-                        Color32::from_rgba_unmultiplied(235, 96, 96, (160.0 + 60.0 * pulse) as u8),
+                        Color32::from_rgba_unmultiplied(
+                            t.red.r(),
+                            t.red.g(),
+                            t.red.b(),
+                            (160.0 + 60.0 * pulse) as u8,
+                        ),
                     ),
                 );
                 let icon_c = pos2(card.center().x, card.top() + 31.0);
                 p.circle_filled(
                     icon_c,
                     18.0 + pulse * 1.2,
-                    Color32::from_rgba_unmultiplied(235, 96, 96, 35),
+                    Color32::from_rgba_unmultiplied(t.red.r(), t.red.g(), t.red.b(), 35),
                 );
-                p.circle_stroke(
-                    icon_c,
-                    17.0,
-                    Stroke::new(1.8_f32, Color32::from_rgb(255, 118, 118)),
-                );
+                p.circle_stroke(icon_c, 17.0, Stroke::new(1.8_f32, t.red));
                 p.line_segment(
                     [icon_c + vec2(0.0, -8.0), icon_c + vec2(0.0, 2.0)],
-                    Stroke::new(3.2_f32, Color32::from_rgb(255, 128, 128)),
+                    Stroke::new(3.2_f32, t.red),
                 );
-                p.circle_filled(
-                    icon_c + vec2(0.0, 7.6),
-                    2.0,
-                    Color32::from_rgb(255, 128, 128),
-                );
+                p.circle_filled(icon_c + vec2(0.0, 7.6), 2.0, t.red);
                 text_in_rect(
                     ui,
                     &p,
@@ -720,7 +753,7 @@ impl App {
                     ),
                     "Solte aqui para deletar",
                     15.5,
-                    Color32::from_rgb(255, 108, 108),
+                    t.red,
                     Align2::CENTER_CENTER,
                     2,
                 );
@@ -741,7 +774,7 @@ impl App {
                         ),
                         &detail,
                         10.8,
-                        Color32::from_rgb(236, 165, 167),
+                        t.danger_text,
                         Align2::CENTER_CENTER,
                         1,
                     );
@@ -750,6 +783,7 @@ impl App {
     }
 
     fn rename_overlay(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         let Some(mut rn) = self.rename.take() else {
             return;
         };
@@ -767,8 +801,8 @@ impl App {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 Frame {
-                    fill: PANEL_2,
-                    stroke: Stroke::new(1.5_f32, ACCENT),
+                    fill: t.panel_2,
+                    stroke: Stroke::new(1.5_f32, t.accent_stroke),
                     corner_radius: CornerRadius::same(8),
                     inner_margin: Margin::same(4),
                     ..Default::default()
@@ -818,25 +852,18 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
+        let t = palette(ctx);
         egui::Area::new(EguiId::new("toasts"))
             .order(Order::Foreground)
             .interactable(false)
             .anchor(Align2::CENTER_BOTTOM, [0.0, -44.0])
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    for t in &self.toasts {
-                        let (fill, stroke_c, text_c) = match t.kind {
-                            ToastKind::Ok => (
-                                Color32::from_rgb(22, 48, 38),
-                                Color32::from_rgb(52, 120, 86),
-                                Color32::from_rgb(190, 240, 212),
-                            ),
-                            ToastKind::Info => (PANEL_2, BORDER, TEXT),
-                            ToastKind::Error => (
-                                Color32::from_rgb(62, 30, 34),
-                                Color32::from_rgb(140, 62, 68),
-                                Color32::from_rgb(255, 205, 205),
-                            ),
+                    for toast in &self.toasts {
+                        let (fill, stroke_c, text_c) = match toast.kind {
+                            ToastKind::Ok => (t.success_bg, t.success_border, t.success_text),
+                            ToastKind::Info => (t.panel_2, t.border, t.text),
+                            ToastKind::Error => (t.danger_bg, t.danger_border, t.danger_text),
                         };
                         Frame {
                             fill,
@@ -846,7 +873,7 @@ impl App {
                             ..Default::default()
                         }
                         .show(ui, |ui| {
-                            ui.label(RichText::new(&t.text).size(12.5).color(text_c));
+                            ui.label(RichText::new(&toast.text).size(12.5).color(text_c));
                         });
                         ui.add_space(4.0);
                     }
@@ -858,6 +885,7 @@ impl App {
     // ---------- Windows ----------
 
     pub fn windows(&mut self, ctx: &Context) {
+        let t = palette(ctx);
         if self.show_help {
             let mut open = true;
             egui::Window::new("Atalhos e dicas")
@@ -870,7 +898,7 @@ impl App {
                     ui.label(
                         RichText::new("Para desenhar mais rápido")
                             .size(13.5)
-                            .color(TEXT)
+                            .color(t.text)
                             .strong(),
                     );
                     ui.add_space(6.0);
@@ -898,13 +926,14 @@ impl App {
                                 ("Arrastar para a paleta", "Excluir os elementos arrastados ao soltar no aviso vermelho"),
                                 ("Arrastar um trecho da seta", "Ajustar a trajetória mantendo segmentos retos e ângulos de 90°"),
                                 ("Precisão", "Novas setas desviam de elementos e de outras setas; cada sobreposição avisa com um ! vermelho"),
-                                ("Arrastar bolinhas azuis", "Criar conexões entre elementos"),
+                                ("Arrastar bolinhas de conexão", "Criar setas entre elementos"),
                                 ("Shift + clique", "Selecionar vários elementos"),
                                 ("Setas do teclado", "Mover a seleção (com Shift, mais rápido)"),
+                                ("Ctrl+Shift+L", "Alternar entre os temas claro e escuro"),
                                 ("Esc", "Cancelar a ferramenta atual"),
                             ] {
-                                ui.label(RichText::new(k).size(12.0).color(ACCENT).strong());
-                                ui.label(RichText::new(d).size(12.0).color(TEXT));
+                                ui.label(RichText::new(k).size(12.0).color(t.accent_text).strong());
+                                ui.label(RichText::new(d).size(12.0).color(t.text));
                                 ui.end_row();
                             }
                         });
@@ -912,7 +941,7 @@ impl App {
                     ui.label(
                         RichText::new("Salvando com segurança")
                             .size(13.5)
-                            .color(TEXT)
+                            .color(t.text)
                             .strong(),
                     );
                     ui.add_space(4.0);
@@ -921,7 +950,7 @@ impl App {
                             "Salvar (Ctrl+S) grava o projeto .gflow e guarda uma versão no histórico.\nSalvar como escolhe outro nome ou pasta; Salvar uma cópia cria um arquivo extra.\nExportar gera BPMN 2.0, SVG, PNG ou planilha CSV sem alterar o projeto.\nO autosave grava a cada 20 segundos. Se o programa fechar sem salvar, o trabalho é oferecido ao reabrir.",
                         )
                         .size(12.0)
-                        .color(MUTED),
+                        .color(t.muted),
                     );
                 });
             self.show_help = open;
@@ -939,7 +968,7 @@ impl App {
                     ui.label(
                         RichText::new(crate::APP_NAME)
                             .size(17.0)
-                            .color(TEXT)
+                            .color(t.text)
                             .strong(),
                     );
                     ui.add_space(4.0);
@@ -949,13 +978,13 @@ impl App {
                             env!("CARGO_PKG_VERSION")
                         ))
                         .size(12.5)
-                        .color(MUTED),
+                        .color(t.muted),
                     );
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new("Desenhe fluxos com raias, eventos, atividades e decisões no padrão BPMN 2.0. Salve em projeto (.gflow), BPMN, SVG, PNG ou CSV, com autosave, histórico de versões e desfazer ilimitado na prática. Projetos .fluxo da versão anterior continuam abrindo.")
                             .size(12.5)
-                            .color(TEXT),
+                            .color(t.text),
                     );
                 });
             self.show_about = open;
@@ -982,13 +1011,13 @@ impl App {
                             dirty.len()
                         ))
                         .size(13.5)
-                        .color(TEXT),
+                        .color(t.text),
                     );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Salve antes de sair para não perder o trabalho. Se preferir, o autosave mantém uma cópia de recuperação.")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(t.muted),
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -1060,13 +1089,13 @@ impl App {
                                 name
                             ))
                             .size(13.5)
-                            .color(TEXT),
+                            .color(t.text),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             RichText::new("Se descartar, as mudanças desde o último salvamento serão perdidas.")
                                 .size(12.0)
-                                .color(MUTED),
+                                .color(t.muted),
                         );
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {

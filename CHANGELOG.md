@@ -8,6 +8,15 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Tema claro e escuro:** botão **Tema claro** / **Tema escuro** sempre visível na barra
+  superior, com ícone de sol ou lua, e atalho **Ctrl+Shift+L**. A troca atualiza toda a
+  interface — barras, painéis, menus, janelas, avisos, quadro, minimapa e seleção — sem
+  alterar o diagrama nem o histórico de desfazer. A preferência fica salva em
+  `config.json`; configurações antigas continuam abrindo no tema escuro.
+- **Destaque amarelo nos dois temas:** ações principais, ferramentas ativas, seleção,
+  conexões, alças e foco usam a mesma família de amarelo. Sobre o amarelo, os textos e
+  ícones ficam escuros; no tema claro, contornos e textos de destaque usam um dourado
+  mais profundo para manter a leitura.
 - **Criar a partir do elemento:** clicar em qualquer elemento do diagrama abre uma
   janela com os 11 tipos que podem ser criados como próximo passo (todos, exceto um
   novo evento de início). Ao escolher, o elemento entra na mesma linha de centro do
@@ -51,6 +60,8 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Projeto movido para `C:\opencode\gutoflow-modeler`, agora com o repositório git na
   raiz (antes o código ficava numa subpasta `app`); comandos e guias atualizados.
+- Textos de ajuda e dicas passam a falar em **bolinhas de conexão** e **alça do trecho**,
+  sem depender da cor antiga.
 
 ## [0.2.0] — 21/12/2026
 

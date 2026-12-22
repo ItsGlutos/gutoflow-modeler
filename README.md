@@ -6,7 +6,9 @@ A tela é em português, o programa é um único executável e tudo funciona sem
 documentação é livre sob CC BY 4.0. O código público fica em
 <https://github.com/ItsGlutos/gutoflow-modeler>.
 
-![Tela do GutoFlow Modeler](docs/screenshot.png)
+![Tela do GutoFlow Modeler no tema escuro](docs/screenshot.png)
+
+![Tela do GutoFlow Modeler no tema claro](docs/screenshot-light.png)
 
 > **Para agentes de código:** leia primeiro o [AGENTS.md](AGENTS.md). Ele tem os comandos,
 > o mapa dos módulos, as regras que não podem ser quebradas e as armadilhas conhecidas.
@@ -24,8 +26,8 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Criar a partir de qualquer elemento:** um clique abre uma janela com os próximos
   tipos possíveis; a escolha cria o elemento já alinhado ao de origem, dentro de uma
   raia quando couber, e ligado por uma seta automática.
-- **Conexões ajustáveis:** arraste as bolinhas azuis ou use **Conectar** para criar setas;
-  selecione uma seta e arraste um trecho (ou a alça azul no meio dele) para mudar a
+- **Conexões ajustáveis:** arraste as bolinhas de conexão ou use **Conectar** para criar setas;
+  selecione uma seta e arraste um trecho (ou a alça no meio dele) para mudar a
   trajetória, sempre com segmentos retos e ângulos de 90°. O rótulo (ex.: "Sim" / "Não")
   fica no painel de propriedades, junto da opção de redefinir o trajeto.
 - **Precisão e sobreposições:** o botão **Precisão**, entre **Encaixar** e **Modo turbo**,
@@ -41,6 +43,10 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Histórico de versões** por documento, com restauração.
 - **Minimapa**, barra de zoom, ajuste à tela e **Modo turbo** (desenho simplificado para
   diagramas muito grandes).
+- **Temas claro e escuro:** o botão **Tema claro** / **Tema escuro** fica sempre visível na
+  barra superior (atalho **Ctrl+Shift+L**) e a escolha é guardada para a próxima abertura.
+  O amarelo é o destaque das ações, seleções e ferramentas ativas nos dois temas; a
+  exportação de imagem continua limpa e com fundo claro.
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
 
 ## Opções para salvar e exportar
@@ -73,7 +79,7 @@ migradas na primeira execução.
    partir de** — ele já entra alinhado e conectado. Também é possível arrastar um tipo da
    paleta esquerda para o quadro (ou clicar nele e depois no quadro); duplo clique num
    espaço vazio abre a busca rápida.
-3. Ligue um elemento ao outro arrastando a bolinha azul, ou use **Conectar** na barra. Se
+3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na barra. Se
    quiser que as novas setas desviem de elementos e de outras setas, ative **Precisão**.
 4. Selecione uma seta e arraste um trecho para ajustar a trajetória. Os trechos continuam
    retos, com ângulos de 90°. Para excluir, arraste os elementos até a paleta e solte no
@@ -93,7 +99,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 30 testes automáticos
+cargo test                     # roda os 31 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
@@ -148,7 +154,7 @@ gutoflow-modeler/
    ├─ panels.rs                barra superior, abas, menus, barra de ferramentas, paleta, status
    ├─ props.rs                 painel direito: propriedades, verificação, histórico
    ├─ overlays.rs              diálogos, busca rápida, renomear, avisos, menus de contexto
-   ├─ ui.rs                    cores, estilos e desenho de widgets
+   ├─ ui.rs                    temas, estilos e desenho de widgets
    └─ tests.rs                 testes de interface sem janela (quadro sintético)
 ```
 
@@ -185,8 +191,9 @@ autor.
 **Origem do conteúdo:** o programa foi escrito do zero a partir do pedido da pessoa, sem
 abrir, copiar ou descompilar o Bizagi Modeler (clean room). Os ícones são desenhados por
 código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e a
-captura em `docs/screenshot.png` é do próprio GutoFlow Modeler. As únicas obras de
-terceiros são as bibliotecas e fontes listadas em `THIRD_PARTY_NOTICES.md`. Ao adicionar
+capturas em `docs/screenshot.png` e `docs/screenshot-light.png` são do próprio GutoFlow
+Modeler. As únicas obras de terceiros são as bibliotecas e fontes listadas em
+`THIRD_PARTY_NOTICES.md`. Ao adicionar
 um arquivo novo (imagem, som, fonte, texto), registre a origem e a licença dele.
 
 Este texto é um resumo prático, não é parecer jurídico. Se o uso for institucional e

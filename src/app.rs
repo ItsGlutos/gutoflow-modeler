@@ -139,6 +139,8 @@ pub struct App {
     pub last_autosave: Instant,
     pub autosaved_label: Option<String>,
     pub recent: Vec<PathBuf>,
+    pub theme: Theme,
+    pub theme_toggle_rect: egui::Rect,
     pub recovery: Option<Recovery>,
     pub canvas_rect: egui::Rect,
     pub frame_ms: f32,
@@ -164,7 +166,6 @@ impl App {
         shot_path: Option<PathBuf>,
         export_png: Option<PathBuf>,
     ) -> Self {
-        apply_style(&cc.egui_ctx);
         let cfg = io::load_config();
         let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_png, true);
         app.backdrop_blur = cc.gl.as_ref().and_then(|gl| {
@@ -176,12 +177,13 @@ impl App {
     }
 
     pub(crate) fn from_config(
-        _ctx: &Context,
+        ctx: &Context,
         cfg: io::Config,
         shot_path: Option<PathBuf>,
         export_png: Option<PathBuf>,
         allow_recovery: bool,
     ) -> Self {
+        apply_style(ctx, cfg.theme);
         let is_shot = shot_path.is_some() || export_png.is_some();
         let mut app = Self {
             docs: Vec::new(),
@@ -220,6 +222,8 @@ impl App {
                 .map(PathBuf::from)
                 .filter(|p| p.exists())
                 .collect(),
+            theme: cfg.theme,
+            theme_toggle_rect: egui::Rect::NOTHING,
             recovery: None,
             canvas_rect: egui::Rect::NOTHING,
             frame_ms: 16.0,
@@ -281,8 +285,18 @@ impl App {
             grid: self.grid,
             snap: self.snap,
             precision: self.precision,
+            theme: self.theme,
         };
         io::save_config(&cfg);
+    }
+
+    /// Switches the complete editor palette, refreshes the egui visuals and
+    /// stores the preference immediately so it survives closing the app.
+    pub fn toggle_theme(&mut self, ctx: &Context) {
+        self.theme = self.theme.toggled();
+        apply_style(ctx, self.theme);
+        self.persist_config();
+        ctx.request_repaint();
     }
 
     pub fn toast(&mut self, text: &str, kind: ToastKind) {
@@ -1054,6 +1068,7 @@ impl App {
         let mut act_esc = false;
         let mut act_select_tool = false;
         let mut act_connect_tool = false;
+        let mut act_theme = false;
         let mut nudge = egui::Vec2::ZERO;
 
         ctx.input(|i| {
@@ -1089,6 +1104,9 @@ impl App {
             }
             if cmd && i.key_pressed(Key::Num0) {
                 act_fit = true;
+            }
+            if cmd && i.modifiers.shift && i.key_pressed(Key::L) {
+                act_theme = true;
             }
             if cmd && (i.key_pressed(Key::Equals) || i.key_pressed(Key::Plus)) {
                 act_zin = true;
@@ -1185,6 +1203,9 @@ impl App {
                 Tool::Connect
             };
         }
+        if act_theme {
+            self.toggle_theme(ctx);
+        }
         if act_esc {
             self.tool = Tool::Select;
             self.connect_from = None;
@@ -1220,6 +1241,9 @@ impl App {
     /// interface can also be driven headlessly by tests.
     pub fn frame(&mut self, ctx: &Context) {
         self.frame_ms = ctx.input(|i| i.stable_dt) * 1000.0;
+        if active_theme(ctx) != self.theme {
+            apply_style(ctx, self.theme);
+        }
         // Ask before closing the window when any tab has unsaved changes.
         if !self.allow_close
             && ctx.input(|i| i.viewport().close_requested())
@@ -1333,22 +1357,20 @@ pub fn apply_palette_click(app: &mut App, kind: NodeKind) {
     }
 }
 
-pub fn color_swatch_fill(c: Option<[u8; 3]>) -> Color32 {
-    c.map(|v| Color32::from_rgb(v[0], v[1], v[2]))
-        .unwrap_or(Color32::from_rgb(35, 42, 54))
-}
-
 pub fn swatch_clicked(ui: &mut Ui, color: Option<[u8; 3]>, selected: bool) -> bool {
+    let t = palette(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::click());
     let p = ui.painter().clone();
     rrect_stroke(
         &p,
         rect,
         6.0,
-        color_swatch_fill(color),
+        color
+            .map(|v| Color32::from_rgb(v[0], v[1], v[2]))
+            .unwrap_or(t.node_fill),
         egui::Stroke::new(
             if selected { 2.0 } else { 1.0_f32 },
-            if selected { ACCENT } else { BORDER },
+            if selected { t.accent_stroke } else { t.border },
         ),
     );
     if color.is_none() {
@@ -1357,7 +1379,7 @@ pub fn swatch_clicked(ui: &mut Ui, color: Option<[u8; 3]>, selected: bool) -> bo
                 rect.left_bottom() + vec2(4.0, -4.0),
                 rect.right_top() + vec2(-4.0, 4.0),
             ],
-            egui::Stroke::new(1.3_f32, FAINT),
+            egui::Stroke::new(1.3_f32, t.faint),
         );
     }
     resp.on_hover_text("Cor de fundo").clicked()

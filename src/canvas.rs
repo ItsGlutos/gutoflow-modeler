@@ -181,23 +181,15 @@ fn dist_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     (p - proj).length()
 }
 
-fn draw_grid(p: &Painter, rect: Rect, view: View, light: bool) {
+fn draw_grid(p: &Painter, rect: Rect, view: View, t: &Palette) {
     let step = GRID * view.zoom;
     if step < 7.0 {
         return;
     }
     let wl = view.to_world(rect, rect.min);
     let wr = view.to_world(rect, rect.max);
-    let minor = if light {
-        Color32::from_rgb(236, 240, 246)
-    } else {
-        Color32::from_rgb(24, 29, 37)
-    };
-    let major = if light {
-        Color32::from_rgb(222, 228, 238)
-    } else {
-        Color32::from_rgb(33, 40, 51)
-    };
+    let minor = t.grid_minor;
+    let major = t.grid_major;
     let mut x = (wl.x / GRID).floor() * GRID;
     while x <= wr.x {
         let sx = view.to_screen(rect, pos2(x, 0.0)).x;
@@ -220,26 +212,14 @@ fn draw_grid(p: &Painter, rect: Rect, view: View, light: bool) {
     }
 }
 
-fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, light: bool) {
+fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, t: &Palette) {
     if d.lanes.is_empty() {
         return;
     }
     let header_w = LANE_HEADER * view.zoom;
-    let border = if light {
-        Color32::from_rgb(203, 213, 225)
-    } else {
-        Color32::from_rgb(40, 48, 61)
-    };
-    let header_fill = if light {
-        Color32::from_rgb(226, 232, 240)
-    } else {
-        Color32::from_rgb(27, 33, 44)
-    };
-    let lane_text = if light {
-        Color32::from_rgb(51, 65, 85)
-    } else {
-        Color32::from_rgb(176, 188, 208)
-    };
+    let border = t.lane_border;
+    let header_fill = t.lane_header;
+    let lane_text = t.lane_text;
 
     for (i, lane) in d.lanes.iter().enumerate() {
         let lr = Rect::from_min_size(pos2(0.0, lane.y), vec2(LANE_WIDTH, lane.h));
@@ -247,17 +227,7 @@ fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, light: 
         if !sr.expand(4.0).intersects(rect) {
             continue;
         }
-        let fill = if light {
-            if i % 2 == 0 {
-                Color32::from_rgb(248, 250, 252)
-            } else {
-                Color32::from_rgb(241, 245, 249)
-            }
-        } else if i % 2 == 0 {
-            Color32::from_rgb(21, 26, 33)
-        } else {
-            Color32::from_rgb(18, 22, 28)
-        };
+        let fill = if i % 2 == 0 { t.lane_even } else { t.lane_odd };
         p.rect_filled(sr, CornerRadius::ZERO, fill);
 
         let hr = Rect::from_min_size(sr.min, vec2(header_w.max(2.0), sr.height()));
@@ -296,19 +266,7 @@ fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, light: 
         rect,
         Rect::from_min_size(pos2(0.0, top), vec2(LANE_WIDTH, bottom - top)),
     );
-    outline(
-        p,
-        outer,
-        6.0,
-        Stroke::new(
-            1.3_f32,
-            if light {
-                border
-            } else {
-                Color32::from_rgb(52, 62, 78)
-            },
-        ),
-    );
+    outline(p, outer, 6.0, Stroke::new(1.3_f32, t.lane_outer));
 }
 
 fn arrow_head(p: &Painter, pts: &[Pos2], color: Color32, zoom: f32) {
@@ -383,38 +341,33 @@ fn draw_node(
     zoom: f32,
     _selected: bool,
     hovered: bool,
-    light: bool,
+    theme: Theme,
+    export_light: bool,
     turbo: bool,
 ) {
-    let text_col = if light {
-        Color32::from_rgb(30, 41, 59)
-    } else {
-        TEXT
-    };
-    let accent = n.kind.accent();
+    let t = theme.palette();
+    // Custom fills are stored as opaque RGB. A dark fill must keep light text
+    // and bright category marks even when the surrounding UI is in light mode.
+    let custom_dark_fill = n.fill.is_some_and(|c| {
+        (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0 < 0.46
+    });
+    let content_theme = if custom_dark_fill { Theme::Dark } else { theme };
+    let content_palette = content_theme.palette();
+    let text_col = content_palette.node_text;
+    let accent = kind_accent(n.kind, content_theme);
     let base_fill = n
         .fill
         .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
-        .unwrap_or(if light {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(35, 42, 54)
-        });
-    let stroke_col = if light {
-        Color32::from_rgb(125, 139, 160)
-    } else if hovered {
-        Color32::from_rgb(110, 125, 150)
+        .unwrap_or(t.node_fill);
+    let stroke_col = if hovered {
+        content_palette.node_outline_hover
     } else {
-        Color32::from_rgb(66, 78, 97)
+        content_palette.node_outline
     };
 
     match n.kind {
         NodeKind::TextNote => {
-            let col = if light {
-                Color32::from_rgb(71, 85, 105)
-            } else {
-                Color32::from_rgb(168, 180, 198)
-            };
+            let col = t.note_text;
             let s = (2.0 * zoom).clamp(1.2, 3.0);
             p.line_segment(
                 [
@@ -450,21 +403,24 @@ fn draw_node(
         k if k.is_event() => {
             let r = sr.width().min(sr.height()) * 0.5;
             let c = sr.center();
-            let fill = if light {
-                Color32::WHITE
-            } else {
-                Color32::from_rgb(26, 32, 41)
-            };
+            let fill = t.event_fill;
             let w = match k {
                 NodeKind::EndEvent => (3.4 * zoom).clamp(2.2, 4.5),
                 NodeKind::StartEvent => (1.9 * zoom).clamp(1.3, 3.0),
                 _ => (1.7 * zoom).clamp(1.2, 2.6),
             };
             if !turbo && zoom > 0.4 {
+                let shadow = if export_light {
+                    0
+                } else if t.is_light {
+                    12
+                } else {
+                    55
+                };
                 p.circle_filled(
                     c + vec2(0.0, 2.5 * zoom),
                     r,
-                    Color32::from_black_alpha(if light { 0 } else { 55 }),
+                    Color32::from_black_alpha(shadow),
                 );
             }
             p.circle_filled(c, r, fill);
@@ -490,7 +446,7 @@ fn draw_node(
                     name,
                     fs,
                     if n.name.trim().is_empty() {
-                        FAINT
+                        t.faint
                     } else {
                         text_col
                     },
@@ -503,11 +459,7 @@ fn draw_node(
         k if k.is_gateway() => {
             let c = sr.center();
             let r = sr.width().min(sr.height()) * 0.5 - 1.0;
-            let fill = if light {
-                Color32::from_rgb(255, 251, 235)
-            } else {
-                Color32::from_rgb(44, 39, 56)
-            };
+            let fill = t.gateway_fill;
             let pts = vec![
                 pos2(c.x, c.y - r),
                 pos2(c.x + r, c.y),
@@ -516,9 +468,16 @@ fn draw_node(
             ];
             if !turbo && zoom > 0.4 {
                 let shadow: Vec<Pos2> = pts.iter().map(|q| *q + vec2(0.0, 2.5 * zoom)).collect();
+                let shadow_alpha = if export_light {
+                    0
+                } else if t.is_light {
+                    10
+                } else {
+                    50
+                };
                 p.add(Shape::convex_polygon(
                     shadow,
-                    Color32::from_black_alpha(if light { 0 } else { 50 }),
+                    Color32::from_black_alpha(shadow_alpha),
                     Stroke::NONE,
                 ));
             }
@@ -561,7 +520,7 @@ fn draw_node(
                     name,
                     fs,
                     if n.name.trim().is_empty() {
-                        FAINT
+                        t.faint
                     } else {
                         text_col
                     },
@@ -577,11 +536,18 @@ fn draw_node(
     // Activities.
     let rad = (7.0 * zoom).clamp(2.0, 12.0);
     if !turbo && zoom > 0.4 {
+        let shadow_alpha = if export_light {
+            0
+        } else if t.is_light {
+            14
+        } else {
+            58
+        };
         rrect(
             p,
             sr.translate(vec2(0.0, 2.5 * zoom)),
             rad,
-            Color32::from_black_alpha(if light { 14 } else { 58 }),
+            Color32::from_black_alpha(shadow_alpha),
         );
     }
     rrect(p, sr, rad, base_fill);
@@ -602,7 +568,11 @@ fn draw_node(
         p,
         bar,
         bar_w * 0.5,
-        accent.gamma_multiply(if light { 1.0 } else { 0.95 }),
+        if t.is_light {
+            accent
+        } else {
+            accent.gamma_multiply(0.95)
+        },
     );
 
     if zoom > 0.5 && !turbo && n.kind != NodeKind::Task {
@@ -646,7 +616,7 @@ fn draw_node(
             inner,
             name,
             fs,
-            if empty { FAINT } else { text_col },
+            if empty { t.faint } else { text_col },
             Align2::CENTER_CENTER,
             rows.min(3),
         );
@@ -661,20 +631,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     app.canvas_rect = rect;
     let resp = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    let light = app.light_export;
+    let export_light = app.light_export;
+    let theme = if export_light {
+        Theme::Light
+    } else {
+        app.theme
+    };
+    let t = theme.palette();
     let idx = app.active;
 
-    painter.rect_filled(
-        rect,
-        CornerRadius::ZERO,
-        if light { CANVAS_LIGHT } else { CANVAS },
-    );
+    painter.rect_filled(rect, CornerRadius::ZERO, t.canvas);
     if app.grid {
-        draw_grid(&painter, rect, app.view, light);
+        draw_grid(&painter, rect, app.view, &t);
     }
     {
         let d = &app.docs[idx].diagram;
-        draw_lanes(ui, &painter, rect, app.view, d, light);
+        draw_lanes(ui, &painter, rect, app.view, d, &t);
     }
 
     // Flow routes are computed once per frame and reused for painting and hit tests.
@@ -1191,17 +1163,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             continue;
         }
         let selected = app.selected_flow == Some(*fid);
-        let base = if light {
-            Color32::from_rgb(71, 85, 105)
+        let color = if selected {
+            t.accent_stroke
         } else {
-            Color32::from_rgb(126, 140, 162)
+            t.flow_line
         };
-        let color = if selected { ACCENT } else { base };
         let w = if selected { 2.3 } else { 1.55 } * zoom.clamp(0.65, 1.35);
-        if !turbo && !light {
+        if !turbo && !export_light {
             painter.add(Shape::line(
                 spts.iter().map(|p| *p + vec2(0.0, 1.5)).collect(),
-                Stroke::new(w, Color32::from_black_alpha(40)),
+                Stroke::new(
+                    w,
+                    Color32::from_black_alpha(if t.is_light { 18 } else { 40 }),
+                ),
             ));
         }
         painter.add(Shape::line(spts.clone(), Stroke::new(w, color)));
@@ -1211,30 +1185,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let mid_world = io::flow_label_pos(pts);
             let mid = view.to_screen(rect, mid_world);
             let fs = (11.0 * zoom).clamp(8.5, 12.5);
-            let galley = ui.fonts(|f| {
-                f.layout(
-                    label.clone(),
-                    FontId::proportional(fs),
-                    text_or(light),
-                    160.0,
-                )
-            });
+            let galley =
+                ui.fonts(|f| f.layout(label.clone(), FontId::proportional(fs), t.text, 160.0));
             let gs = galley.size();
             let chip = Rect::from_center_size(mid, gs + vec2(12.0, 6.0));
-            let chip_fill = if light {
-                Color32::WHITE
-            } else {
-                Color32::from_rgb(20, 25, 33)
-            };
             let chip_stroke = if selected {
-                Stroke::new(1.2_f32, ACCENT)
-            } else if light {
-                Stroke::new(1.0_f32, Color32::from_rgb(214, 222, 233))
+                Stroke::new(1.2_f32, t.accent_stroke)
             } else {
-                Stroke::new(1.0_f32, Color32::from_rgb(48, 58, 74))
+                Stroke::new(1.0_f32, t.flow_label_border)
             };
-            rrect_stroke(&painter, chip, 6.0, chip_fill, chip_stroke);
-            painter.galley(mid - gs * 0.5, galley, text_or(light));
+            rrect_stroke(&painter, chip, 6.0, t.flow_label_bg, chip_stroke);
+            painter.galley(mid - gs * 0.5, galley, t.text);
         }
     }
 
@@ -1246,12 +1207,23 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
         let selected = app.selection.contains(&n.id);
         let hovered_n = app.hover_node == Some(n.id);
-        draw_node(ui, &painter, n, sr, zoom, selected, hovered_n, light, turbo);
+        draw_node(
+            ui,
+            &painter,
+            n,
+            sr,
+            zoom,
+            selected,
+            hovered_n,
+            theme,
+            export_light,
+            turbo,
+        );
     }
 
     // Adjustable route handles for the selected connection. Each dot sits on
     // the midpoint of a straight segment; dragging it moves that whole segment.
-    if !light {
+    if !export_light {
         if let Some(selected_id) = app.selected_flow {
             if let Some((_, pts, _)) = paths.iter().find(|(id, _, _)| *id == selected_id) {
                 let spts: Vec<Pos2> = pts.iter().map(|p| view.to_screen(rect, *p)).collect();
@@ -1267,21 +1239,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                 if *flow_id == selected_id && *segment == index
                         );
                     let radius = if hot { 7.0 } else { 5.3 };
-                    painter.circle_filled(mid, radius + 1.5, Color32::from_black_alpha(95));
-                    painter.circle_filled(mid, radius, Color32::from_rgb(18, 24, 34));
+                    painter.circle_filled(
+                        mid,
+                        radius + 1.5,
+                        Color32::from_black_alpha(if t.is_light { 28 } else { 95 }),
+                    );
+                    painter.circle_filled(mid, radius, t.canvas);
                     painter.circle_stroke(
                         mid,
                         radius,
-                        Stroke::new(
-                            if hot { 2.4_f32 } else { 1.8_f32 },
-                            if hot { ACCENT_HOVER } else { ACCENT },
-                        ),
+                        Stroke::new(if hot { 2.4_f32 } else { 1.8_f32 }, t.accent_stroke),
                     );
-                    painter.circle_filled(
-                        mid,
-                        if hot { 3.0 } else { 2.1 },
-                        if hot { Color32::WHITE } else { ACCENT },
-                    );
+                    painter.circle_filled(mid, if hot { 3.0 } else { 2.1 }, t.accent_stroke);
                 }
             }
         }
@@ -1291,20 +1260,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     for id in &app.selection {
         if let Some(n) = d.node(*id) {
             let sr = screen_rect(view, rect, n.rect()).expand(3.0);
-            outline(
-                &painter,
-                sr,
-                9.0,
-                Stroke::new(
-                    2.0_f32,
-                    if light {
-                        Color32::from_rgb(37, 99, 235)
-                    } else {
-                        ACCENT
-                    },
-                ),
-            );
-            if app.selection.len() == 1 && app.drag.is_none() && !light {
+            outline(&painter, sr, 9.0, Stroke::new(2.0_f32, t.accent_stroke));
+            if app.selection.len() == 1 && app.drag.is_none() && !export_light {
                 let hs = 4.0;
                 for corner in [
                     sr.left_top(),
@@ -1317,8 +1274,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         &painter,
                         hr,
                         2.0,
-                        Color32::from_rgb(14, 17, 22),
-                        Stroke::new(1.6_f32, ACCENT),
+                        t.canvas,
+                        Stroke::new(1.6_f32, t.accent_stroke),
                     );
                 }
             }
@@ -1326,7 +1283,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // Connection ports.
-    if !light
+    if !export_light
         && app.tool != Tool::Connect
         && !matches!(
             app.drag,
@@ -1343,12 +1300,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     let hot = hover_port == Some(pid)
                         && pos.map(|m| (m - s).length() < 12.0).unwrap_or(false);
                     let r = if hot { 6.5 } else { 4.5 };
-                    painter.circle_filled(s, r, if hot { ACCENT_HOVER } else { ACCENT });
-                    painter.circle_stroke(
-                        s,
-                        r,
-                        Stroke::new(1.4_f32, Color32::from_rgb(240, 244, 250)),
-                    );
+                    painter.circle_filled(s, r, if hot { t.accent_hover } else { t.accent });
+                    painter.circle_stroke(s, r, Stroke::new(1.4_f32, t.accent_stroke));
                 }
             }
         }
@@ -1374,8 +1327,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 None
             };
             let b = target.unwrap_or_else(|| view.to_screen(rect, cursor));
-            dashed(&painter, &[a, b], Stroke::new(1.8_f32, ACCENT), 7.0);
-            painter.circle_filled(b, 4.0, ACCENT);
+            dashed(
+                &painter,
+                &[a, b],
+                Stroke::new(1.8_f32, t.accent_stroke),
+                7.0,
+            );
+            painter.circle_filled(b, 4.0, t.accent_stroke);
         }
     }
 
@@ -1392,9 +1350,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             painter.rect_filled(
                 r,
                 CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(82, 145, 245, 32),
+                Color32::from_rgba_unmultiplied(
+                    t.accent.r(),
+                    t.accent.g(),
+                    t.accent.b(),
+                    if t.is_light { 38 } else { 24 },
+                ),
             );
-            outline(&painter, r, 0.0, Stroke::new(1.0_f32, ACCENT));
+            outline(&painter, r, 0.0, Stroke::new(1.0_f32, t.accent_stroke));
         }
     }
 
@@ -1402,7 +1365,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some(DragState::Move { orig, .. }) = &app.drag {
         let ids: Vec<Id> = orig.iter().map(|(id, _)| *id).collect();
         let (xs, ys) = routing::alignment_guides(d, &ids, 0.6);
-        let guide_stroke = Stroke::new(1.1_f32, Color32::from_rgba_unmultiplied(226, 175, 68, 195));
+        let guide_stroke = Stroke::new(
+            1.1_f32,
+            Color32::from_rgba_unmultiplied(t.amber.r(), t.amber.g(), t.amber.b(), 200),
+        );
         for x in xs {
             let sx = view.to_screen(rect, pos2(x, 0.0)).x;
             dashed(
@@ -1432,16 +1398,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 painter.rect_filled(
                     r,
                     CornerRadius::same(8),
-                    Color32::from_rgba_unmultiplied(82, 145, 245, 50),
+                    Color32::from_rgba_unmultiplied(
+                        t.accent.r(),
+                        t.accent.g(),
+                        t.accent.b(),
+                        if t.is_light { 58 } else { 42 },
+                    ),
                 );
-                outline(&painter, r, 8.0, Stroke::new(1.6_f32, ACCENT));
+                outline(&painter, r, 8.0, Stroke::new(1.6_f32, t.accent_stroke));
                 text_in_rect(
                     ui,
                     &painter,
                     r,
                     kind.label(),
                     12.0,
-                    TEXT,
+                    t.text,
                     Align2::CENTER_CENTER,
                     2,
                 );
@@ -1451,7 +1422,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     // One red exclamation per overlap, never just one per element. Markers are
     // hidden in clean PNG exports.
-    if !light {
+    if !export_light {
         draw_overlap_markers(&painter, rect, view, &app.overlaps);
     }
 
@@ -1464,11 +1435,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Rect::from_min_max(hint.min, pos2(hint.max.x, hint.center().y)),
             "Seu diagrama está vazio",
             18.0,
-            if light {
-                Color32::from_rgb(30, 41, 59)
-            } else {
-                MUTED
-            },
+            t.muted,
             Align2::CENTER_CENTER,
             1,
         );
@@ -1478,18 +1445,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Rect::from_min_max(pos2(hint.min.x, hint.center().y), hint.max),
             "Arraste um elemento da paleta ou dê um clique duplo no quadro",
             12.5,
-            FAINT,
+            t.faint,
             Align2::CENTER_CENTER,
             1,
         );
-    }
-}
-
-fn text_or(light: bool) -> Color32 {
-    if light {
-        Color32::from_rgb(30, 41, 59)
-    } else {
-        TEXT
     }
 }
 

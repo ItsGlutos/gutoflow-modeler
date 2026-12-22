@@ -66,7 +66,7 @@ exportação para BPMN 2.0 / SVG / PNG / CSV, autosave, recuperação e históri
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 30 testes automáticos
+cargo test                             # 31 testes automáticos
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
 cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
@@ -78,8 +78,9 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 
 - No Windows, o build `release` usa `#![windows_subsystem = "windows"]` e não abre
   console; para ver logs de pânico use `cargo run` (debug).
-- `shots/` é ignorada pelo git; a captura oficial versionada é `docs/screenshot.png`.
-  Ao mudar algo visível, atualize `docs/screenshot.png` com uma captura nova conferida a olho.
+- `shots/` é ignorada pelo git; as capturas oficiais versionadas são `docs/screenshot.png`
+  (tema escuro) e `docs/screenshot-light.png` (tema claro). Ao mudar algo visível, refaça
+  as duas e confira a olho.
 
 ## 4. Mapa do código (`src/`)
 
@@ -92,10 +93,10 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_csv`, `save_png`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
-| `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, Salvar), `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
+| `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
-| `ui.rs` | Tema e widgets | constantes de cor (`PANEL`, `TEXT`, `ACCENT`…), `apply_style`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
+| `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
 Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos → autosave →
@@ -182,7 +183,7 @@ JSON legível gravado por `save_project`:
 | Constante/função | Caminho |
 | --- | --- |
 | `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
-| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision` |
+| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision`, `theme` |
 | `autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — gravado a cada 20 s se houver alterações |
 | `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
 | `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
@@ -193,11 +194,16 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 
 ## 6. Interface e comportamento
 
-- **Cores e tema:** escuro por padrão (`ui.rs`); a exportação PNG usa o tema claro
-  (`light_export`). Toda a paleta está nas constantes do topo de `ui.rs`.
+- **Cores e tema:** `Theme::Dark` (padrão) e `Theme::Light` trocam `Palette`, `Visuals` do
+  egui e o tema ativo no contexto; toda a paleta está em `PALETTE_DARK`/`PALETTE_LIGHT` no
+  topo de `ui.rs`. O botão da barra superior e **Ctrl+Shift+L** chamam `App::toggle_theme`,
+  que salva `theme` em `config.json` sem tocar no diagrama. `config.json` antigo sem esse
+  campo abre no escuro. A exportação PNG continua sempre limpa e clara
+  (`light_export`), independentemente do tema da interface; não use `light_export` para
+  decidir cores temáticas nem esconda alças/portas no tema claro interativo.
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
-  novo diagrama; Desfazer/Refazer; Exportar; Salvar como; Salvar.
+  novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
 - **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, **Precisão** (exatamente
   entre Encaixar e Modo turbo), Modo turbo, zoom (− % +, Ajustar). Ferramentas da paleta
   entram em modo "armado": clique no quadro coloca o elemento. `Encaixar` controla a grade
@@ -210,7 +216,7 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
     em zoom baixo o desenho também é simplificado.
   - Arrastar elementos, seleção em área, setas para mover (Shift = mais rápido), F2 ou
     duplo clique para renomear no lugar, duplo clique no vazio abre a busca rápida de
-    elementos, bolinhas azuis criam conexões, minimapa no canto inferior direito.
+    elementos, bolinhas de conexão criam setas, minimapa no canto inferior direito.
   - Clique simples em qualquer elemento abre a janela **Criar a partir de** (`quick_next`)
     com `routing::successor_kinds()` (11 tipos; nunca oferece um novo evento de início).
     Escolher um tipo chama `App::create_successor`: usa `routing::best_aligned_placement`
@@ -242,8 +248,8 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
   selecionada), Verificar (lista de pendências com foco no elemento), Histórico (versões
   guardadas + restaurar, contadores de desfazer/refazer).
 - **Atalhos:** Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z/Ctrl+Y, Ctrl+D, Delete, F2,
-  Ctrl+A, Ctrl+0, Ctrl+=/−, Esc, V, C. A tabela completa e a lista de salvamento ficam em
-  `overlays.rs` (`windows`).
+  Ctrl+A, Ctrl+0, Ctrl+=/−, Ctrl+Shift+L (tema), Esc, V, C. A tabela completa e a lista de
+  salvamento ficam em `overlays.rs` (`windows`).
 - **Fechamento:** aba ou janela com alterações não salvas pergunta antes (Salvar tudo e
   sair / Sair sem salvar / Cancelar). O fechamento da janela é cancelado com
   `ViewportCommand::CancelClose` até a pessoa decidir.
@@ -285,13 +291,15 @@ identificadores de formato. `clear_autosave()` apaga os dois quando todas as aba
 - `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
   de segmento, Precisão evitando nós e setas existentes, contagem de uma exclamação por
   sobreposição, fusão de trechos contíguos, posicionamento alinhado e imã de alinhamento.
-- `src/tests.rs` (14 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (15 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
   layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
   exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
   fechar com alterações não salvas, janela de criação + tile + alinhamento + seta + undo,
   fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
-  seta, Precisão afetando só setas novas, ímã de alinhamento e o teste de carga.
+  seta, Precisão afetando só setas novas, ímã de alinhamento, troca/persistência de tema e
+  o teste de carga. O `Harness` redireciona `APPDATA` para uma pasta temporária para que
+  cliques em preferências não alterem a configuração real de quem roda os testes.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
   mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.
