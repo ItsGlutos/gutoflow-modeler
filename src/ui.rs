@@ -305,15 +305,16 @@ pub fn blend_rgb(over: Color32, base: Color32, amount: f32) -> Color32 {
     )
 }
 
-/// Light-theme node body: a pale, opaque tint of the category border.
-/// Keeping it opaque makes the result deterministic over lanes and exports.
-pub fn light_glass_fill(accent: Color32) -> Color32 {
+/// Light-theme node body: one flat, pale tint of the category border covering
+/// the whole element. Keeping it opaque makes it deterministic over lanes and
+/// exports; there is no gradient, highlight or shadow on top of this colour.
+pub fn light_node_fill(accent: Color32) -> Color32 {
     blend_rgb(accent, PALETTE_LIGHT.card, 0.24)
 }
 
-/// The light-theme glass body is the default presentation. An explicit fill
-/// chosen by the person is data and must stay untouched.
-pub fn light_glass_applies(theme: Theme, fill: Option<[u8; 3]>) -> bool {
+/// The flat light-theme category fill is the default presentation. An explicit
+/// fill chosen by the person is data and must stay untouched.
+pub fn light_node_tint_applies(theme: Theme, fill: Option<[u8; 3]>) -> bool {
     theme == Theme::Light && fill.is_none()
 }
 

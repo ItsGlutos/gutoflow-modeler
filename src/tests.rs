@@ -1588,7 +1588,7 @@ fn contrast_ratio(first: egui::Color32, second: egui::Color32) -> f32 {
 }
 
 #[test]
-fn light_glass_tints_every_node_kind_and_keeps_text_readable() {
+fn light_node_tint_covers_every_node_kind_and_keeps_text_readable() {
     let light = ui::Theme::Light.palette();
     let mut fills = Vec::new();
     for kind in NodeKind::ALL {
@@ -1597,12 +1597,12 @@ fn light_glass_tints_every_node_kind_and_keeps_text_readable() {
             continue;
         }
         let accent = ui::kind_accent(kind, ui::Theme::Light);
-        let fill = ui::light_glass_fill(accent);
+        let fill = ui::light_node_fill(accent);
         assert_ne!(fill, light.card, "{kind:?} needs a visible tint");
         let ratio = contrast_ratio(light.node_text, fill);
         assert!(
             ratio >= 7.0,
-            "{kind:?} text contrast {ratio:.2} is below 7:1 on its glass fill"
+            "{kind:?} text contrast {ratio:.2} is below 7:1 on its flat light fill"
         );
         fills.push((kind, fill));
     }
@@ -1622,10 +1622,10 @@ fn light_glass_tints_every_node_kind_and_keeps_text_readable() {
     );
     assert_ne!(fill_for(NodeKind::Task), fill_for(NodeKind::ServiceTask));
 
-    // The glass body is light-theme-only and never overwrites a fill chosen by the person.
-    assert!(ui::light_glass_applies(ui::Theme::Light, None));
-    assert!(!ui::light_glass_applies(ui::Theme::Dark, None));
-    assert!(!ui::light_glass_applies(
+    // The flat tint is light-theme-only and never overwrites a fill chosen by the person.
+    assert!(ui::light_node_tint_applies(ui::Theme::Light, None));
+    assert!(!ui::light_node_tint_applies(ui::Theme::Dark, None));
+    assert!(!ui::light_node_tint_applies(
         ui::Theme::Light,
         Some([35, 42, 54])
     ));

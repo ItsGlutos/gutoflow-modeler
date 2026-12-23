@@ -85,10 +85,9 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - **Elementos do fluxograma no tema claro:** eventos, atividades e decisões deixam o
   fundo branco e ganham corpo preenchido com um tom claro da própria cor da categoria,
-  borda colorida mais firme e uma leve sombra. Atividades recebem um brilho suave no
-  topo; eventos e decisões ganham reflexos internos discretos, criando uma aparência de
-  vidro ou plástico sem mudar os painéis, as conexões, as notas, o tema escuro nem os
-  preenchimentos personalizados escolhidos pela pessoa.
+  borda colorida mais firme e preenchimento chapado na íntegra — sem brilho, reflexo,
+  iluminação ou sombra. Os painéis, as conexões, as notas, o tema escuro e os
+  preenchimentos personalizados escolhidos pela pessoa continuam como estavam.
 - Projeto movido para `C:\opencode\gutoflow-modeler`, agora com o repositório git na
   raiz (antes o código ficava numa subpasta `app`); comandos e guias atualizados.
 - Textos de ajuda e dicas passam a falar em **bolinhas de conexão** e **alça do trecho**,

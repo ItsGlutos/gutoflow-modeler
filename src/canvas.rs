@@ -338,79 +338,6 @@ fn draw_overlap_markers(painter: &Painter, rect: Rect, view: View, overlaps: &[O
     }
 }
 
-/// A short white specular arc on the upper-left of a light glass event.
-fn draw_event_glass_arc(p: &Painter, center: Pos2, radius: f32, zoom: f32) {
-    let arc_radius = radius * 0.70;
-    let points: Vec<Pos2> = (0..=12)
-        .map(|i| {
-            let angle = 3.35 + (4.35 - 3.35) * i as f32 / 12.0;
-            center + vec2(angle.cos(), angle.sin()) * arc_radius
-        })
-        .collect();
-    p.add(Shape::line(
-        points,
-        Stroke::new(
-            (1.5 * zoom).clamp(1.0, 2.0),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 195),
-        ),
-    ));
-}
-
-/// Inset bevel highlight for light-theme gateways: the upper-left inner rim
-/// catches the light while the lower-right side keeps the saturated tint.
-fn draw_gateway_glass_highlight(p: &Painter, center: Pos2, radius: f32, zoom: f32) {
-    let inset = (radius - 3.2 * zoom).max(1.0);
-    p.line_segment(
-        [center + vec2(-inset, 0.0), center + vec2(0.0, -inset)],
-        Stroke::new(
-            (1.35 * zoom).clamp(0.8, 1.8),
-            Color32::from_rgba_unmultiplied(255, 255, 255, 205),
-        ),
-    );
-}
-
-/// A soft top reflection clipped to the rounded activity body. Stacked faded
-/// bands fake a glass gradient without image textures or a blur pass, so this
-/// stays cheap at any zoom and in exports.
-fn draw_activity_glass_highlight(p: &Painter, rect: Rect, radius: f32) {
-    let inset = 1.0;
-    let inner = rect.shrink(inset);
-    if inner.width() <= 2.0 || inner.height() <= 2.0 || radius <= 1.0 {
-        return;
-    }
-    let corner = (radius - inset).round().clamp(1.0, 255.0) as u8;
-    let bands = 7;
-    let gloss_height = inner.height() * 0.60;
-    for i in 0..bands {
-        let t0 = i as f32 / bands as f32;
-        let t1 = (i + 1) as f32 / bands as f32;
-        let mid = (t0 + t1) * 0.5;
-        let alpha = ((1.0 - mid).powf(1.35) * 82.0).round() as u8;
-        if alpha == 0 {
-            continue;
-        }
-        let band = Rect::from_min_max(
-            pos2(inner.left(), inner.top() + gloss_height * t0),
-            pos2(inner.right(), inner.top() + gloss_height * t1),
-        );
-        let corners = if i == 0 {
-            CornerRadius {
-                nw: corner,
-                ne: corner,
-                sw: 0,
-                se: 0,
-            }
-        } else {
-            CornerRadius::ZERO
-        };
-        p.rect_filled(
-            band,
-            corners,
-            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
-        );
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_node(
     ui: &Ui,
@@ -432,7 +359,7 @@ fn draw_node(
     });
     let content_theme = if custom_dark_fill { Theme::Dark } else { theme };
     let content_palette = content_theme.palette();
-    let light_glass = light_glass_applies(theme, n.fill);
+    let light_tint = light_node_tint_applies(theme, n.fill);
     let text_col = content_palette.node_text;
     let accent = kind_accent(n.kind, content_theme);
     let base_fill = n
@@ -483,8 +410,8 @@ fn draw_node(
         k if k.is_event() => {
             let r = sr.width().min(sr.height()) * 0.5;
             let c = sr.center();
-            let fill = if light_glass {
-                light_glass_fill(accent)
+            let fill = if light_tint {
+                light_node_fill(accent)
             } else {
                 t.event_fill
             };
@@ -493,7 +420,7 @@ fn draw_node(
                 NodeKind::StartEvent => (1.9 * zoom).clamp(1.3, 3.0),
                 _ => (1.7 * zoom).clamp(1.2, 2.6),
             };
-            let w = if light_glass {
+            let w = if light_tint {
                 match k {
                     NodeKind::EndEvent => (3.8 * zoom).clamp(2.5, 4.9),
                     NodeKind::StartEvent => (2.4 * zoom).clamp(1.6, 3.5),
@@ -502,29 +429,10 @@ fn draw_node(
             } else {
                 standard_w
             };
-            if !turbo && zoom > 0.4 {
-                let shadow = if export_light {
-                    0
-                } else if t.is_light {
-                    if light_glass {
-                        24
-                    } else {
-                        12
-                    }
-                } else {
-                    55
-                };
-                let shadow_y = if light_glass { 3.0 } else { 2.5 };
-                p.circle_filled(
-                    c + vec2(0.0, shadow_y * zoom),
-                    r,
-                    Color32::from_black_alpha(shadow),
-                );
+            if !turbo && zoom > 0.4 && !export_light && !t.is_light {
+                p.circle_filled(c + vec2(0.0, 2.5 * zoom), r, Color32::from_black_alpha(55));
             }
             p.circle_filled(c, r, fill);
-            if light_glass && zoom > 0.35 {
-                draw_event_glass_arc(p, c, r, zoom);
-            }
             p.circle_stroke(c, r, Stroke::new(w, accent));
             if k == NodeKind::IntermediateEvent {
                 p.circle_stroke(c, r * 0.8, Stroke::new(w * 0.75, accent));
@@ -560,8 +468,8 @@ fn draw_node(
         k if k.is_gateway() => {
             let c = sr.center();
             let r = sr.width().min(sr.height()) * 0.5 - 1.0;
-            let fill = if light_glass {
-                light_glass_fill(accent)
+            let fill = if light_tint {
+                light_node_fill(accent)
             } else {
                 t.gateway_fill
             };
@@ -571,30 +479,15 @@ fn draw_node(
                 pos2(c.x, c.y + r),
                 pos2(c.x - r, c.y),
             ];
-            if !turbo && zoom > 0.4 {
-                let shadow_y = if light_glass { 3.0 } else { 2.5 };
-                let shadow: Vec<Pos2> = pts
-                    .iter()
-                    .map(|q| *q + vec2(0.0, shadow_y * zoom))
-                    .collect();
-                let shadow_alpha = if export_light {
-                    0
-                } else if t.is_light {
-                    if light_glass {
-                        22
-                    } else {
-                        10
-                    }
-                } else {
-                    50
-                };
+            if !turbo && zoom > 0.4 && !export_light && !t.is_light {
+                let shadow: Vec<Pos2> = pts.iter().map(|q| *q + vec2(0.0, 2.5 * zoom)).collect();
                 p.add(Shape::convex_polygon(
                     shadow,
-                    Color32::from_black_alpha(shadow_alpha),
+                    Color32::from_black_alpha(50),
                     Stroke::NONE,
                 ));
             }
-            let border_w = if light_glass {
+            let border_w = if light_tint {
                 (2.3 * zoom).clamp(1.5, 3.2)
             } else {
                 (1.8 * zoom).clamp(1.2, 2.8)
@@ -604,9 +497,6 @@ fn draw_node(
                 fill,
                 Stroke::new(border_w, accent),
             ));
-            if light_glass && zoom > 0.35 {
-                draw_gateway_glass_highlight(p, c, r, zoom);
-            }
             let gs = Stroke::new((2.0 * zoom).clamp(1.3, 3.0), accent);
             match k {
                 NodeKind::ExclusiveGateway => {
@@ -656,37 +546,22 @@ fn draw_node(
 
     // Activities.
     let rad = (7.0 * zoom).clamp(2.0, 12.0);
-    if !turbo && zoom > 0.4 {
-        let shadow_alpha = if export_light {
-            0
-        } else if t.is_light {
-            if light_glass {
-                28
-            } else {
-                14
-            }
-        } else {
-            58
-        };
-        let shadow_y = if light_glass { 3.0 } else { 2.5 };
+    if !turbo && zoom > 0.4 && !export_light && !t.is_light {
         rrect(
             p,
-            sr.translate(vec2(0.0, shadow_y * zoom)),
+            sr.translate(vec2(0.0, 2.5 * zoom)),
             rad,
-            Color32::from_black_alpha(shadow_alpha),
+            Color32::from_black_alpha(58),
         );
     }
-    let card_fill = if light_glass {
-        light_glass_fill(accent)
+    let card_fill = if light_tint {
+        light_node_fill(accent)
     } else {
         base_fill
     };
     rrect(p, sr, rad, card_fill);
-    if light_glass && !turbo && zoom > 0.35 {
-        draw_activity_glass_highlight(p, sr, rad);
-    }
-    let border_color = if light_glass { accent } else { stroke_col };
-    let border_w = if light_glass {
+    let border_color = if light_tint { accent } else { stroke_col };
+    let border_w = if light_tint {
         if hovered {
             (2.5 * zoom).clamp(1.7, 3.2)
         } else {

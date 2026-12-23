@@ -235,12 +235,13 @@ abas estão salvas.
   campo abre no escuro. A exportação PNG/JPG continua sempre limpa e clara
   (`light_export`), independentemente do tema da interface; não use `light_export` para
   decidir cores temáticas nem esconda alças/portas no tema claro interativo.
-  No tema claro, `draw_node` (em `canvas.rs`) aplica o corpo vítreo a eventos, atividades
-  e decisões sem `fill` personalizado: `light_glass_fill` mistura 24% da cor da categoria
-  sobre o branco, a borda usa a cor cheia e há brilho/sombra leves. Notas de texto,
-  conexões, painéis e o tema escuro ficam como estão; `light_glass_applies` impede que o
-  efeito sobrescreva um preenchimento escolhido pela pessoa. O teste de contraste garante
-  pelo menos 7:1 para o texto em todos os tipos de nó do tema claro.
+  No tema claro, `draw_node` (em `canvas.rs`) aplica um preenchimento chapado a eventos,
+  atividades e decisões sem `fill` personalizado: `light_node_fill` mistura 24% da cor
+  da categoria sobre o branco e cobre o elemento na íntegra; a borda usa a cor cheia.
+  Não há brilho, gradiente, reflexo nem sombra nesses elementos. Notas de texto, conexões,
+  painéis e o tema escuro ficam como estão; `light_node_tint_applies` impede que o efeito
+  sobrescreva um preenchimento escolhido pela pessoa. O teste de contraste garante pelo
+  menos 7:1 para o texto em todos os tipos de nó do tema claro.
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
@@ -372,7 +373,7 @@ abas estão salvas.
   seta, Precisão desligada ocultando alertas e usando rota automática, ativação
   replanejando setas existentes com desfazer, exemplo embutido, abertura com Precisão já
   ligada, ímã de alinhamento, troca/persistência de tema, contraste dos preenchimentos
-  vítreos do tema claro, o modo apresentação (somente
+  chapados do tema claro, o modo apresentação (somente
   leitura, atalhos bloqueados, barras que entram/saem nas bordas, saída por ESC, aviso
   renovado, fechamento com trabalho não salvo e rollback de arraste interrompido) e o
   teste de carga. O `Harness`

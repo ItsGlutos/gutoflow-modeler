@@ -52,8 +52,8 @@ documentação é livre sob CC BY 4.0. O código público fica em
   barra superior (atalho **Ctrl+Shift+L**) e a escolha é guardada para a próxima abertura.
   O amarelo é o destaque das ações, seleções e ferramentas ativas nos dois temas; a
   exportação de imagem continua limpa e com fundo claro. No tema claro, os elementos do
-  fluxograma ganham preenchimento em um tom claro da cor da categoria, borda colorida e
-  brilho suave, com aparência de vidro ou plástico.
+  fluxograma ganham um preenchimento chapado em um tom claro da cor da categoria e borda
+  colorida, sem brilho nem sombra.
 - **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
   apresentação** ou **F5** esconde menus, painéis e barras de edição e mostra só o
   diagrama. Nada no quadro é clicável ou editável: arrastar move a tela e Ctrl+roda dá
