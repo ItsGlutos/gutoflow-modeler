@@ -498,8 +498,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   as capturas continuam obrigatórias no portão local), `scripts\build-installer.ps1`,
   notas via `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do
   artefato (instalador, checksums, notas) e job `publish` em `ubuntu-latest` sem checkout
-  do código, com `GH_TOKEN=${{ github.token }}`, `gh release create` ou `edit` +
-  `upload --clobber` para reexecuções. Em `workflow_dispatch` o job `publish` é pulado.
+  do código, com `GH_TOKEN=${{ github.token }}` e `GH_REPO=${{ github.repository }}`
+  (sem o checkout, o `gh` precisa que o repositório seja informado), `gh release create`
+  ou `edit` + `upload --clobber` para reexecuções. Em `workflow_dispatch` o job `publish`
+  é pulado.
   O instalador **não é assinado**; não faça a UI prometer assinatura. Se um dia houver
   certificado, adicione `SignTool` ao `.iss` e a verificação de assinatura no atualizador.
 - **Ícone e ícone do `.exe`:** `scripts\make-icon.ps1` desenha `installer\gutoflow.ico`

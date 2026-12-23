@@ -161,7 +161,8 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
   apenas em `push` de tag `v*` (execução manual não publica); `sha256sum -c` antes do
   upload; Inno Setup instalado em versão fixada (`6.7.1`) quando ausente. O
   `SHA256SUMS.txt` é gravado em ASCII com quebra LF (o `sha256sum` do Linux interpretaria
-  um CR final como parte do nome do instalador).
+  um CR final como parte do nome do instalador). O job `publish` não faz checkout do
+  código e informa `GH_REPO` ao `gh`, em vez de confiar na descoberta pelo diretório git.
 - **Dependências:** as 9 dependências diretas estão fixadas com `=` nas versões exatas do
   `Cargo.lock`; `scripts\check.ps1` e o build do instalador usam `--locked`; o perfil de
   release liga `overflow-checks`.

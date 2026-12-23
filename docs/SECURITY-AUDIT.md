@@ -238,12 +238,17 @@ conferência do checksum do artefato antes de publicar; Inno Setup sem versão f
   (ea165f8d65b6e75b540449e92b4886f43607fa02, v4.6.2) e `download-artifact`
   (d3f86a106a0bac45b974a628896c90dbdf5c8093, v4.3.0) fixados por SHA de commit.
 - O job `publish` não faz checkout do código (só baixa o artefato) e só roda com
-  `github.event_name == 'push'`.
+  `github.event_name == 'push'`; ele passa `GH_REPO` ao `gh`, já que sem checkout não há
+  diretório git para o CLI descobrir o repositório.
 - Passo `sha256sum -c SHA256SUMS.txt` antes de `gh release create/edit`.
 - O manifesto de checksums é gerado em ASCII com quebra LF; durante a preparação da
   0.5.0, um teste com o `sha256sum` do Git para Windows confirmou que o CRLF anterior
   fazia o comando procurar `GutoFlow-Modeler-Setup-0.5.0.exe\r` e falhar. O gerador foi
   corrigido para LF antes da publicação.
+- A primeira execução do job `publish` sem checkout, na tag `v0.5.0`, falhou porque o
+  `gh` tentou descobrir o repositório pelo git (`fatal: not a git repository`). O
+  workflow passou a definir `GH_REPO=${{ github.repository }}`; a correção foi publicada
+  antes de o release ser criado, e a tag foi atualizada para o commit corrigido.
 - Fallback do Chocolatey fixado em `innosetup --version=6.7.1`.
 - `scripts\check.ps1` usa `--locked` em clippy/test/build.
 
