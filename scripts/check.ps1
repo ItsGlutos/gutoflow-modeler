@@ -15,9 +15,15 @@
 
     Uso (na raiz do repositório):
         powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+        powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots
+
+    -SkipScreenshots existe só para runners de CI sem OpenGL 2.0 (o egui/glow não
+    consegue abrir a janela ali). O portão completo, em uma máquina com tela, roda
+    as duas capturas; não use esse atalho para considerar uma mudança pronta.
 
     Código de saída 0 = tudo certo. Rode antes de cada commit.
 #>
+param([switch]$SkipScreenshots)
 $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $root = Split-Path -Parent $PSScriptRoot
@@ -39,6 +45,12 @@ Invoke-Step "Análise estática (cargo clippy --all-targets -- -D warnings)" {
 }
 Invoke-Step "Testes (cargo test)" { cargo test --quiet }
 Invoke-Step "Compilação (cargo build)" { cargo build --quiet }
+
+if ($SkipScreenshots) {
+    Write-Host "Capturas de tela puladas (-SkipScreenshots): este ambiente não tem OpenGL 2.0."
+    Write-Host "Tudo certo: formatação, análise estática, testes e build (capturas não executadas)."
+    exit 0
+}
 
 Write-Host "==> Captura de tela (--screenshot)"
 $exe = Join-Path $root "target\debug\gutoflow-modeler.exe"

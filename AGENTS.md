@@ -84,6 +84,7 @@ cargo build --release                  # target\release\gutoflow-modeler.exe (se
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots  # só fmt, Clippy, testes e build (CI sem OpenGL 2.0)
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
 powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.3.0  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
@@ -411,7 +412,8 @@ abas estão salvas.
   literal de `io::Config` em testes precisa dos dois campos novos.
 - **Publicação:** `.github/workflows/release.yml` roda em `windows-latest` para tags
   `v*` e para `workflow_dispatch`. Etapas: conferir tag × `Cargo.toml` (tag `v0.3.0` ↔
-  versão `0.3.0`), `scripts\check.ps1`, `scripts\build-installer.ps1`, notas via
+  versão `0.3.0`), `scripts\check.ps1 -SkipScreenshots` (o runner não tem OpenGL 2.0;
+  as capturas continuam obrigatórias no portão local), `scripts\build-installer.ps1`, notas via
   `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do artefato
   (instalador, checksums, notas) e job `publish` em `ubuntu-latest` com
   `GH_TOKEN=${{ github.token }}`, `gh release create` ou `edit` + `upload --clobber` para

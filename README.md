@@ -144,10 +144,13 @@ git tag -a v0.3.0 -m "GutoFlow Modeler 0.3.0"
 git push origin v0.3.0
 ```
 
-O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda a
-verificação completa, compila o instalador, gera os checksums, monta as notas a partir
-do changelog e publica os arquivos na release da tag. O workflow também pode ser
-disparado manualmente (sem publicar) para gerar o artefato.
+O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda formatação,
+Clippy, testes e build, compila o instalador, gera os checksums, monta as notas a partir
+do changelog e publica os arquivos na release da tag. As capturas de tela exigem OpenGL
+2.0, que o runner do GitHub não oferece; por isso o workflow usa
+`scripts\check.ps1 -SkipScreenshots` e as duas capturas continuam obrigatórias na
+verificação local. O workflow também pode ser disparado manualmente (sem publicar) para
+gerar o artefato.
 
 ## Opções para salvar e exportar
 
@@ -226,7 +229,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
 O `check.ps1` roda formatação, Clippy, os 53 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
-passa.
+passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
+`-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
 
 Opções de linha de comando:
 

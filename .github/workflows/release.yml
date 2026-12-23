@@ -51,9 +51,9 @@ jobs:
           }
           Write-Host "Tag e versão conferem: v$version"
 
-      - name: Verificação completa (fmt, Clippy, testes, build e capturas)
+      - name: Verificação (fmt, Clippy, testes e build; capturas exigem OpenGL 2.0)
         shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots
 
       - name: Compilar instalador e gerar SHA256SUMS.txt
         shell: pwsh

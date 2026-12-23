@@ -38,11 +38,12 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   desligadas na própria janela de atualização; a preferência fica em `config.json`
   (`check_updates` e `last_update_check`). O download fica em
   `%TEMP%\GutoFlowModeler\updates`.
-- **Publicação automática no GitHub Releases:** `.github/workflows/release.yml` roda a
-  verificação completa, compila o instalador, gera o `SHA256SUMS.txt`, monta as notas a
-  partir deste changelog (`scripts\release-notes.ps1`) e publica instalador e checksums
-  na release da tag `vX.Y.Z`. Também pode ser executado manualmente para gerar o
-  artefato sem publicar.
+- **Publicação automática no GitHub Releases:** `.github/workflows/release.yml` roda
+  formatação, Clippy, testes e build, compila o instalador, gera o `SHA256SUMS.txt`,
+  monta as notas a partir deste changelog (`scripts\release-notes.ps1`) e publica
+  instalador e checksums na release da tag `vX.Y.Z`. As capturas de tela exigem OpenGL
+  2.0 e ficam para o `check.ps1` local; o runner usa `-SkipScreenshots`. O workflow
+  também pode ser executado manualmente para gerar o artefato sem publicar.
 - **Ícone do instalador:** `installer\gutoflow.ico`, desenhado por
   `scripts\make-icon.ps1` a partir do mesmo logotipo procedural do aplicativo; é usado
   nos atalhos, no desinstalador e na associação de `.bpm`.

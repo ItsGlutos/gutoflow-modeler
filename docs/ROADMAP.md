@@ -21,7 +21,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   `.github/workflows/release.yml` publica instalador, checksums e notas a partir de tags
   `vX.Y.Z`.
 - **Qualidade:** 53 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
-  testes, build, `--screenshot` e `--screenshot-presentation`.
+  testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
+  runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
+  a verificação local.
 - **Publicação:** o código, o instalador e o workflow estão prontos. A primeira release
   pública ainda depende de integrar a branch atual à `main` e enviar a tag `v0.3.0`; até
   então a consulta ao GitHub Releases encontra “nenhuma versão publicada”.
