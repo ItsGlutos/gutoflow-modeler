@@ -354,6 +354,11 @@ pub struct Diagram {
     pub nodes: Vec<Node>,
     pub flows: Vec<Flow>,
     pub lanes: Vec<Lane>,
+    /// Width of the horizontal swimlanes. Older projects and new local
+    /// diagrams use the classic fixed width; imported Bizagi processes can be
+    /// much wider and keep their original x coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane_width: Option<f32>,
     pub next_id: Id,
 }
 
@@ -366,8 +371,17 @@ impl Diagram {
             nodes: Vec::new(),
             flows: Vec::new(),
             lanes: Vec::new(),
+            lane_width: None,
             next_id: 1,
         }
+    }
+
+    /// Horizontal span of the lanes in world coordinates.
+    pub fn lane_width(&self) -> f32 {
+        self.lane_width
+            .filter(|w| w.is_finite())
+            .map(|w| w.clamp(LANE_WIDTH, 100_000.0))
+            .unwrap_or(LANE_WIDTH)
     }
 
     pub fn alloc_id(&mut self) -> Id {
@@ -530,7 +544,7 @@ impl Diagram {
     pub fn bounds(&self) -> Rect {
         let mut r: Option<Rect> = None;
         for lane in &self.lanes {
-            let lr = Rect::from_min_size(pos2(0.0, lane.y), vec2(LANE_WIDTH, lane.h));
+            let lr = Rect::from_min_size(pos2(0.0, lane.y), vec2(self.lane_width(), lane.h));
             r = Some(match r {
                 Some(acc) => acc.union(lr),
                 None => lr,

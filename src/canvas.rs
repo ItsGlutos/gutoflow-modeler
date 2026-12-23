@@ -226,9 +226,10 @@ fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, t: &Pal
     let border = t.lane_border;
     let header_fill = t.lane_header;
     let lane_text = t.lane_text;
+    let lane_width = d.lane_width();
 
     for (i, lane) in d.lanes.iter().enumerate() {
-        let lr = Rect::from_min_size(pos2(0.0, lane.y), vec2(LANE_WIDTH, lane.h));
+        let lr = Rect::from_min_size(pos2(0.0, lane.y), vec2(lane_width, lane.h));
         let sr = screen_rect(view, rect, lr);
         if !sr.expand(4.0).intersects(rect) {
             continue;
@@ -270,7 +271,7 @@ fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, t: &Pal
     let outer = screen_rect(
         view,
         rect,
-        Rect::from_min_size(pos2(0.0, top), vec2(LANE_WIDTH, bottom - top)),
+        Rect::from_min_size(pos2(0.0, top), vec2(lane_width, bottom - top)),
     );
     outline(p, outer, 6.0, Stroke::new(1.3_f32, t.lane_outer));
 }

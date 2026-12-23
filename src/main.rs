@@ -3,6 +3,7 @@
 
 mod app;
 mod backdrop;
+mod bizagi;
 mod canvas;
 mod io;
 mod model;

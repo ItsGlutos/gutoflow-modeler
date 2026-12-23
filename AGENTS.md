@@ -11,11 +11,12 @@ quebrar e quais são as armadilhas conhecidas.
 
 Editor de processos **BPMN 2.0** para desktop em **Rust + eframe/egui 0.31**, com
 interface em português, executável único, edição sem rede, com projeto nativo `.bpm`,
-exportação para `.gflow` / BPMN 2.0 / SVG / PNG / JPG / PDF / CSV, autosave,
+importação de `.bpm` do Bizagi Modeler, exportação para `.gflow` / BPMN 2.0 / SVG / PNG /
+JPG / PDF / CSV, autosave,
 recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
 somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 
-- Versão atual: **0.3.0** (`Cargo.toml`).
+- Versão atual: **0.4.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
@@ -59,8 +60,9 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
    `cargo test` e duas capturas reais (`--screenshot` e `--screenshot-presentation`).
    O instalador também precisa compilar com `scripts\build-installer.ps1`.
 8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
-   leve (8 dependências diretas). Se adicionar, fixe a versão no `Cargo.toml`, rode os
-   testes e explique no commit por que ela vale o peso.
+   leve (9 dependências diretas; a nona é `zip`, usada para ler os pacotes do Bizagi).
+   Se adicionar, fixe a versão no `Cargo.toml`, rode os testes e explique no commit por
+   que ela vale o peso.
 9. **Licenças e REA:** não remova `LICENSE` (MIT), `LICENSE-DOCS.md` (CC BY 4.0) nem
    `THIRD_PARTY_NOTICES.md`. Código novo entra sob MIT (mantenha a linha
    `SPDX-License-Identifier: MIT` no topo dos arquivos); documentação entra sob CC BY 4.0.
@@ -76,7 +78,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 53 testes automáticos
+cargo test                             # 57 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -86,7 +88,7 @@ cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots  # só fmt, Clippy, testes e build (CI sem OpenGL 2.0)
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
-powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.3.0  # notas a partir do CHANGELOG
+powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.4.0  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
@@ -116,9 +118,10 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | --- | --- | --- |
 | `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `positional_file` (caminho do `.bpm` vindo do duplo clique), `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
-| `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
+| `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram` (`lane_width` opcional e `lane_width()`), `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
-| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `SourceKind`, `open_any_kind`, `open_any` (só testes), `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `bizagi.rs` | Leitura de `.bpm` do Bizagi Modeler (ZIP com páginas XPDL 2.2) | `import(path)`, `import_bytes` (testes), `parse_page`, `activity_kind`, `html_to_text` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`fit_presentation`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar` (Apresentar, Selecionar, Conectar, Grade, Encaixar, Precisão, Modo turbo, zoom, Ajustar), `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
@@ -179,6 +182,7 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
                 "from_port": "Right", "to_port": "Left",
                 "waypoints": [{ "x": 140.0, "y": 130.0 }] }],
     "lanes": [{ "id", "name", "y", "h" }],
+    "lane_width": 4579.0,
     "next_id": 42
   }
 }
@@ -196,14 +200,49 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
 - `Flow.from_port`, `Flow.to_port` e `Flow.waypoints` são opcionais, têm
   `#[serde(default)]` e só são gravados quando há trajeto ajustado/roteado; arquivos
   antigos sem eles abrem com rota automática. `Flow::new` inicializa tudo vazio/`None`.
-- `open_any` decide pelo conteúdo/extensão: `bpmn`/`xml` → `import_bpmn`;
-  `bpm`/`gflow`/`fluxo`/`json` → `load_project`; outra extensão tenta projeto e depois BPMN.
+- `Diagram.lane_width: Option<f32>` é opcional (`#[serde(default)]`, omitido quando
+  `None`); `Diagram::lane_width()` devolve 1200 para projetos antigos e aceita de 1200 a
+  100000. Canvas, minimapa, `bounds`, SVG, PDF e BPMN usam esse método em vez da constante
+  `LANE_WIDTH`. O importador do Bizagi grava a largura original; o importador BPMN também
+  lê a largura das raias do DI.
+- `open_any_kind` devolve `(Diagram, SourceKind)` (`Native`, `Bpmn` ou `Bizagi`):
+  `bpmn`/`xml` → `import_bpmn`; `.bpm` com assinatura ZIP → `bizagi::import`; os demais
+  tentam `load_project`, depois `import_bpmn` e por fim `bizagi::import`. O `.bpm` do
+  Bizagi é reconhecido pelo conteúdo, não pela extensão. `open_any` é só um atalho de
+  teste. Em `App::open_path`, só `SourceKind::Native` guarda o caminho em `Doc.path`;
+  importados abrem com `path = None` para que Ctrl+S nunca sobrescreva o original.
 - `write_atomic` copia o arquivo existente para `nome.ext.bak`, grava em `nome.ext.tmp`
   e renomeia por cima. Use-o em toda gravação de arquivo do usuário.
 - Projetos `.gflow`/`.fluxo` abertos continuam associados ao caminho antigo; ao salvar, o
   conteúdo passa a ser gravado no formato novo (`gutoflow-modeler`) no mesmo arquivo.
 - **Se mudar a estrutura do `Diagram`**, adicione `#[serde(default)]` nos campos novos,
   aceite ler as versões anteriores e escreva um teste de ida e volta em `io.rs::tests`.
+
+### Importação do Bizagi Modeler (`.bpm` XPDL 2.2)
+
+- O `.bpm` do Bizagi é um ZIP externo com entradas `*.diag`; cada `.diag` é outro ZIP
+  com `Diagram.xml` (pacote XPDL 2.2, namespace `http://www.wfmc.org/2009/XPDL2.2`).
+  `bizagi::import` lê os dois níveis com `zip` (limites: 256 MiB no arquivo, 16 MiB por
+  entrada, 64 páginas), escolhe a página com mais elementos e devolve um `Diagram`.
+- São lidos: `Package/@Name`, `RedefinableHeader/Author`, descrição geral,
+  `Pools/Pool/Lanes/Lane` (geometria e nome), `WorkflowProcess/Activities/Activity`
+  (`Event/StartEvent|EndEvent|IntermediateEvent`, `Route/@GatewayType` →
+  `ParallelGateway`/`InclusiveGateway`/`ExclusiveGateway`, `Implementation/SubFlow` →
+  `SubProcess`, `Implementation/Task` → `Task`), `Artifacts/Artifact[@ArtifactType=
+  'Annotation']` → `TextNote`, e `Transitions/Transition` com
+  `ConnectorGraphicsInfos/ConnectorGraphicsInfo/Coordinates`.
+- As coordenadas são relativas ao canto esquerdo e superior das raias (`origin_x` e
+  `origin_y`); as raias são empilhadas a partir de y=0 e `lane_width` recebe a largura
+  original (mínimo 1200). O centro vertical de cada nó escolhe a raia. Descrições HTML
+  do Bizagi passam por `html_to_text` (remove tags, decodifica entidades, preserva
+  parágrafos). Os trajetos usam `routing::simplify` + `routing::assign_route`, como o
+  importador BPMN.
+- **Limitações atuais:** só a página principal é importada; outras páginas, participantes
+  (atores), data stores, regras de negócio e vínculos de anotação não são copiados. Um
+  `SubFlow` vira um nó `SubProcess` sem abrir a página correspondente. Não há exportação
+  de volta para o formato do Bizagi. O arquivo real usado para validar
+  (`FRETE_EXTRA_Fluxo_Completo.bpm`, 57 elementos, 55 conexões, 5 raias) não é
+  versionado; os testes criam um pacote sintético com o mesmo formato.
 
 ### Exportações
 
@@ -411,8 +450,8 @@ abas estão salvas.
   altera `updater.auto_check` e devolve `PreferencesChanged`; o app persiste. Qualquer
   literal de `io::Config` em testes precisa dos dois campos novos.
 - **Publicação:** `.github/workflows/release.yml` roda em `windows-latest` para tags
-  `v*` e para `workflow_dispatch`. Etapas: conferir tag × `Cargo.toml` (tag `v0.3.0` ↔
-  versão `0.3.0`), `scripts\check.ps1 -SkipScreenshots` (o runner não tem OpenGL 2.0;
+  `v*` e para `workflow_dispatch`. Etapas: conferir tag × `Cargo.toml` (tag `v0.4.0` ↔
+  versão `0.4.0`), `scripts\check.ps1 -SkipScreenshots` (o runner não tem OpenGL 2.0;
   as capturas continuam obrigatórias no portão local), `scripts\build-installer.ps1`, notas via
   `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do artefato
   (instalador, checksums, notas) e job `publish` em `ubuntu-latest` com
@@ -467,6 +506,12 @@ abas estão salvas.
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
+- `src/bizagi.rs::tests` (4 testes): leitura de um pacote XPDL 2.2 sintético (raias,
+  geometria relativa à origem, tipos de atividade, decisões exclusiva/paralela,
+  subprocesso, anotação, descrição HTML, rótulos e trajetos), escolha da página com mais
+  elementos, rejeição de ZIP/XML inválidos, conversão de HTML em texto simples e
+  abertura de `.bpm` do Bizagi pelo conteúdo com gravação/reabertura nativa, SVG e BPMN
+  preservando `lane_width`. Nenhum teste acessa a rede nem o arquivo real da pessoa.
 - `src/updater.rs::tests` (12 testes): leitura e comparação de versões `vX.Y.Z`, leitura
   do JSON do GitHub Releases e escolha de instalador/checksums, rejeição de URL de outro
   repositório/pré-lançamento/asset externo, release sem instalador, parser do
@@ -499,8 +544,8 @@ abas estão salvas.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **53 testes** (7 de `io.rs`, 10 de `routing.rs`, 23 de `tests.rs`,
-  12 de `updater.rs` e 1 de `main.rs`). Os literais de `io::Config` no `Harness` e em
+  roteiro). Total: **57 testes** (7 de `io.rs`, 10 de `routing.rs`, 23 de `tests.rs`,
+  12 de `updater.rs`, 4 de `bizagi.rs` e 1 de `main.rs`). Os literais de `io::Config` no `Harness` e em
   `tests.rs` usam `check_updates: false` e `last_update_check: 0`.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
@@ -594,18 +639,25 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   fluxos reais da pessoa.
 - **Tamanho real dos fluxos:** o teste de carga usa 600 elementos; não se sabe o porte dos
   diagramas reais dela.
+- **Integração com o Bizagi Modeler:** o GutoFlow importa o `.bpm` do Bizagi (XPDL 2.2
+  em ZIP), mas não exporta de volta para esse formato. A importação pega a página com
+  mais elementos; outras páginas, atores, bases de dados, regras de negócio e vínculos
+  de anotação ficam de fora. O fluxo real `FRETE_EXTRA_Fluxo_Completo.bpm` foi validado
+  em 23/12/2026 (57 elementos, 55 conexões, 5 raias, 1 subprocesso, 3 anotações); ele
+  tem 8 avisos de validação que já existem no desenho de origem. O arquivo da pessoa não
+  é versionado.
 - **Preferência de salvamento:** foram entregues projeto nativo `.bpm`, exportações
   `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia, histórico e autosave. Ainda não há
   salvamento em **nuvem** nem integração com SharePoint/Teams/Drive.
 - **Tipografia do PDF:** o PDF vetorial usa Helvetica/WinAnsi embutida nos leitores, o que
   cobre o português; símbolos fora dessa tabela aparecem como `?` no PDF (nas imagens
   PNG/JPG e no SVG as fontes do sistema continuam sendo usadas).
-- **Abrir arquivo por duplo clique / "Abrir com":** o instalador 0.3.0 associa `.bpm`
+- **Abrir arquivo por duplo clique / "Abrir com":** o instalador 0.4.0 associa `.bpm`
   (tarefa marcada por padrão) e o app aceita o caminho posicional; sem o instalador, o
   app continua abrindo pela linha de comando e pelo diálogo Abrir e aceitando arquivos
   arrastados. `.gflow`/`.fluxo`/`.bpmn` ainda não são associados pelo instalador.
 - **Ícone do executável:** o ícone é desenhado em tempo de execução para a janela
-  (`app_icon`); o instalador 0.3.0 usa `installer\gutoflow.ico` nos atalhos e na
+  (`app_icon`); o instalador 0.4.0 usa `installer\gutoflow.ico` nos atalhos e na
   associação, mas o próprio `.exe` ainda não tem recurso de ícone embutido.
 - **Atualizações:** só a versão estável mais recente (`releases/latest`) é considerada;
   não há canal beta, atualização diferencial nem rollback automático. A instalação pelo
@@ -618,8 +670,8 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.3.0 foi
-  publicada no GitHub Releases em 23/12/2026 (tag `v0.3.0`, instalador e
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.4.0 foi
+  publicada no GitHub Releases em 23/12/2026 (tag `v0.4.0`, instalador e
   `SHA256SUMS.txt`); o workflow de release continua sendo o caminho para as próximas
   versões.
 

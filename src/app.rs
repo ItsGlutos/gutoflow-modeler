@@ -773,16 +773,16 @@ impl App {
             self.needs_fit = true;
             return;
         }
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let is_bpmn = ext == "bpmn" || ext == "xml";
-        match io::open_any(&path) {
-            Ok(diagram) => {
+        match io::open_any_kind(&path) {
+            Ok((diagram, source)) => {
                 let title = diagram.name.clone();
-                // Imported BPMN files stay unsaved so Ctrl+S asks for a .bpm destination.
-                let stored = if is_bpmn { None } else { Some(path.clone()) };
+                // Imported files stay unsaved so Ctrl+S never overwrites the
+                // original BPMN/Bizagi archive with a native JSON project.
+                let stored = if source == io::SourceKind::Native {
+                    Some(path.clone())
+                } else {
+                    None
+                };
                 self.docs.push(Doc::new(diagram, stored));
                 self.active = self.docs.len() - 1;
                 if self.precision {
@@ -798,15 +798,26 @@ impl App {
                 self.needs_fit = true;
                 self.right_tab = RightTab::Props;
                 self.add_recent(&path);
-                if is_bpmn {
-                    self.toast(
-                        &format!(
-                            "«{title}» importado do BPMN. Use Salvar para guardar como projeto."
-                        ),
-                        ToastKind::Ok,
-                    );
-                } else {
-                    self.toast(&format!("«{title}» aberto."), ToastKind::Ok);
+                match source {
+                    io::SourceKind::Native => {
+                        self.toast(&format!("«{title}» aberto."), ToastKind::Ok);
+                    }
+                    io::SourceKind::Bpmn => {
+                        self.toast(
+                            &format!(
+                                "«{title}» importado do BPMN. Use Salvar para guardar como projeto."
+                            ),
+                            ToastKind::Ok,
+                        );
+                    }
+                    io::SourceKind::Bizagi => {
+                        self.toast(
+                            &format!(
+                                "«{title}» importado do Bizagi. Use Salvar para guardar como projeto."
+                            ),
+                            ToastKind::Ok,
+                        );
+                    }
                 }
             }
             Err(e) => self.toast(&e, ToastKind::Error),

@@ -10,6 +10,39 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Nada ainda.
 
+## [0.4.0] — 23/12/2026
+
+### Adicionado
+
+- **Abrir projetos do Bizagi Modeler:** arquivos `.bpm` gravados pelo Bizagi
+  (pacote ZIP com páginas XPDL 2.2) agora são reconhecidos pelo conteúdo e abertos
+  pelo GutoFlow, sem precisar renomear nem converter à parte. São importados a
+  página com mais elementos, os nomes completos, as descrições, as raias, as
+  posições e dimensões dos elementos, os rótulos, as anotações e os trajetos das
+  conexões. Tarefas, eventos de início, fim e intermediários, decisões exclusiva,
+  paralela e inclusiva, subprocessos e notas de texto viram elementos editáveis.
+- **Raias de até 100 mil pixels:** os diagramas importados do Bizagi mantêm a
+  largura original das raias e as coordenadas dos elementos, em vez de serem
+  espremidos nos 1200 pixels padrão. Essa largura é guardada no projeto nativo
+  (campo opcional `lane_width`), no BPMN e nas imagens SVG e PDF. Projetos antigos
+  continuam abrindo com a largura padrão.
+- **O arquivo do Bizagi não é sobrescrito:** um `.bpm` do Bizagi abre como uma aba
+  ainda não salva; **Salvar** pede um destino para o projeto nativo do GutoFlow. O
+  aviso e a janela **Ajuda → Atalhos e dicas** explicam que a importação gera um
+  projeto do GutoFlow.
+
+### Observações
+
+- Esta versão importa do Bizagi para o GutoFlow. A exportação de um projeto do
+  GutoFlow de volta para o formato do Bizagi não faz parte desta versão.
+- Só a página principal (a que tem mais elementos) de cada arquivo do Bizagi é
+  importada; outras páginas, atores, bases de dados e regras de negócio do Bizagi
+  não são copiados. O subprocesso vira um elemento do tipo Subprocesso, sem abrir
+  internamente a página correspondente.
+- A importação foi validada com um fluxo real de frete extra (57 elementos, 55
+  conexões, 5 raias e 1 subprocesso). O teste automatizado usa um arquivo Bizagi
+  sintético; o arquivo real não é versionado.
+
 ## [0.3.0] — 23/12/2026
 
 ### Adicionado

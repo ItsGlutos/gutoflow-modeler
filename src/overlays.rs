@@ -3,7 +3,7 @@
 
 use crate::app::*;
 use crate::canvas::{self, Tool};
-use crate::model::{display_name, NodeKind, LANE_WIDTH};
+use crate::model::{display_name, NodeKind};
 use crate::routing;
 use crate::ui::*;
 use eframe::egui::{
@@ -217,10 +217,11 @@ impl App {
                     let off = rect.center() - bounds.center().to_vec2() * sc;
                     let map = |q: egui::Pos2| off + q.to_vec2() * sc;
                     let d = &self.docs[idx].diagram;
+                    let lane_width = d.lane_width();
                     for lane in &d.lanes {
                         let r = egui::Rect::from_min_max(
                             map(pos2(0.0, lane.y)),
-                            map(pos2(LANE_WIDTH, lane.y + lane.h)),
+                            map(pos2(lane_width, lane.y + lane.h)),
                         );
                         p.rect_filled(r, CornerRadius::ZERO, t.minimap_lane);
                         p.rect_stroke(
@@ -912,7 +913,7 @@ impl App {
                         .show(ui, |ui| {
                             for (k, d) in [
                                 ("Ctrl+N", "Novo diagrama em uma nova aba"),
-                                ("Ctrl+O", "Abrir um projeto .bpm (ou .gflow/.fluxo antigos) ou um arquivo .bpmn"),
+                                ("Ctrl+O", "Abrir um projeto .bpm (ou .gflow/.fluxo antigos), um .bpmn ou um .bpm do Bizagi Modeler"),
                                 ("Ctrl+S", "Salvar o projeto e guardar uma versão"),
                                 ("Ctrl+Shift+S", "Salvar como: escolher outro nome ou pasta"),
                                 ("Ctrl+Z / Ctrl+Y", "Desfazer / Refazer"),
@@ -959,7 +960,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(
-                            "Salvar (Ctrl+S) grava o projeto .bpm e guarda uma versão no histórico.\nSalvar como escolhe outro nome ou pasta; Salvar uma cópia cria um arquivo extra.\nExportar gera projeto .gflow, BPMN 2.0, SVG, PNG, JPG, PDF ou planilha CSV sem alterar o projeto.\nO autosave grava a cada 20 segundos. Se o programa fechar sem salvar, o trabalho é oferecido ao reabrir.",
+                            "Salvar (Ctrl+S) grava o projeto .bpm e guarda uma versão no histórico.\nSalvar como escolhe outro nome ou pasta; Salvar uma cópia cria um arquivo extra.\nExportar gera projeto .gflow, BPMN 2.0, SVG, PNG, JPG, PDF ou planilha CSV sem alterar o projeto.\nUm .bpm do Bizagi Modeler abre como importação: Salvar pede um novo destino e nunca altera o arquivo original.\nO autosave grava a cada 20 segundos. Se o programa fechar sem salvar, o trabalho é oferecido ao reabrir.",
                         )
                         .size(12.0)
                         .color(t.muted),

@@ -3,7 +3,7 @@
 Guia curto para o próximo agente decidir o que fazer depois. As prioridades devem ser
 confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12).
 
-## Estado atual (22/12/2026)
+## Estado atual (23/12/2026)
 
 - **Edição:** 12 tipos de elementos BPMN, raias, abas com desfazer/refazer, criação
   encadeada a partir de um elemento, conexões com trajetos ajustáveis, Precisão com
@@ -12,36 +12,40 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Visualização:** temas claro e escuro, com preenchimento chapado por categoria no tema
   claro, além do modo apresentação somente leitura com barras que aparecem nas bordas.
 - **Arquivos:** projeto nativo `.bpm` (JSON legível), leitura de `.gflow` e `.fluxo`
-  antigos, exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança
-  `.bak`, autosave e histórico de versões.
-- **Instalação e atualização:** versão 0.3.0, instalador Inno Setup por usuário
+  antigos, importação de `.bpm` do Bizagi Modeler (XPDL 2.2 em ZIP, com raias largas),
+  exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,
+  autosave e histórico de versões.
+- **Instalação e atualização:** versão 0.4.0, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
   Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
   download HTTPS, conferência SHA-256, instalação silenciosa e reabertura. Workflow
   `.github/workflows/release.yml` publica instalador, checksums e notas a partir de tags
   `vX.Y.Z`.
-- **Qualidade:** 53 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+- **Qualidade:** 57 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
-- **Publicação:** a versão 0.3.0 está publicada no GitHub Releases (tag `v0.3.0`) com o
+- **Publicação:** a versão 0.4.0 está publicada no GitHub Releases (tag `v0.4.0`) com o
   instalador e o `SHA256SUMS.txt`; o workflow de release está validado para as próximas
   tags `vX.Y.Z`.
 
 ## Primeiro: lançar e ouvir quem usa
 
 1. Conferir a release publicada em
-   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.3.0> (instalador,
+   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.4.0> (instalador,
    `SHA256SUMS.txt` e notas) e pedir para a pessoa instalar pelo
-   `GutoFlow-Modeler-Setup-0.3.0.exe` em um perfil
+   `GutoFlow-Modeler-Setup-0.4.0.exe` em um perfil
    limpo, abrir um `.bpm` por duplo clique, desinstalar e reinstalar. Confirmar que o
    aviso do SmartScreen (instalador sem assinatura) ficou claro.
-2. Preparar uma 0.3.1 de teste e confirmar de ponta a ponta:
+2. Preparar uma 0.4.1 de teste e confirmar de ponta a ponta:
    aviso diário, janela de atualização, download, checksum, salvar abas sujas,
    fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir no GitHub”,
    “Depois”, desligar a verificação automática e ficar sem internet.
 3. Mostrar o instalador e a janela de atualização para a pessoa e perguntar o que ficou
    confuso ou faltou.
+4. Testar a importação com outros `.bpm` reais do Bizagi (outras versões, pools
+   múltiplos, raias sem geometria, arquivos grandes) e confirmar com a pessoa quais
+   metadados do Bizagi precisam ser preservados.
 
 ## Candidatos de alto valor
 
@@ -65,6 +69,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   do exemplo embutido.
 - **Mais BPMN:** grupos, anotações de texto ligadas a elementos, pools separados,
   marcadores de evento, exportação BPMN com metadados de documentação por elemento.
+- **Integração Bizagi bidirecional:** exportar um projeto do GutoFlow como `.bpm` do
+  Bizagi Modeler (XPDL 2.2 em ZIP) e importar as demais páginas, atores e bases de dados.
+  A importação atual é somente do Bizagi para o GutoFlow e pega a página principal.
 - **Acessibilidade e teclado:** navegação por Tab entre painéis, tamanho de fonte
   ajustável, atalhos para alternar abas (Ctrl+Tab / Ctrl+W) e para abrir os menus pelo
   teclado.

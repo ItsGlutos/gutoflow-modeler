@@ -91,16 +91,55 @@ pub fn load_project(path: &Path) -> Result<Diagram, String> {
     Ok(project.diagram)
 }
 
-pub fn open_any(path: &Path) -> Result<Diagram, String> {
+/// Source format detected when opening a diagram. Only native projects keep
+/// their path for Ctrl+S; imported formats ask for a new GutoFlow destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceKind {
+    Native,
+    Bpmn,
+    Bizagi,
+}
+
+fn has_zip_magic(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 4];
+    file.read_exact(&mut magic).is_ok()
+        && (magic == *b"PK\x03\x04" || magic == *b"PK\x05\x06" || magic == *b"PK\x07\x08")
+}
+
+/// Opens a diagram and says which family it belongs to. Bizagi Modeler also
+/// uses `.bpm`, so the ZIP signature takes precedence over the extension.
+pub fn open_any_kind(path: &Path) -> Result<(Diagram, SourceKind), String> {
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    match ext.as_str() {
-        "bpmn" | "xml" => import_bpmn(path),
-        "bpm" | "gflow" | "fluxo" | "json" => load_project(path),
-        _ => load_project(path).or_else(|_| import_bpmn(path)),
+    if ext == "bpmn" || ext == "xml" {
+        return import_bpmn(path).map(|diagram| (diagram, SourceKind::Bpmn));
     }
+    if ext == "bpm" && has_zip_magic(path) {
+        return crate::bizagi::import(path).map(|diagram| (diagram, SourceKind::Bizagi));
+    }
+    match load_project(path) {
+        Ok(diagram) => Ok((diagram, SourceKind::Native)),
+        Err(native_error) => {
+            if let Ok(diagram) = import_bpmn(path) {
+                return Ok((diagram, SourceKind::Bpmn));
+            }
+            if let Ok(diagram) = crate::bizagi::import(path) {
+                return Ok((diagram, SourceKind::Bizagi));
+            }
+            Err(native_error)
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn open_any(path: &Path) -> Result<Diagram, String> {
+    open_any_kind(path).map(|(diagram, _)| diagram)
 }
 
 fn esc(s: &str) -> String {
@@ -244,7 +283,7 @@ pub fn export_bpmn(path: &Path, d: &Diagram) -> Result<(), String> {
             lane.id,
             lane.id,
             num(lane.y),
-            num(LANE_WIDTH),
+            num(d.lane_width()),
             num(lane.h)
         ));
     }
@@ -390,14 +429,16 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         return Err("O processo não tem elementos para importar.".to_string());
     }
 
+    let mut lane_span = 0.0f32;
     for lane in doc.descendants().filter(|n| n.tag_name().name() == "lane") {
         let id = d.alloc_id();
-        let (x, y, _, h) = lane
+        let (x, y, w, h) = lane
             .attribute("id")
             .and_then(|i| bounds.get(i))
             .copied()
             .unwrap_or((0.0, 0.0, LANE_WIDTH, 200.0));
         let _ = x;
+        lane_span = lane_span.max(w);
         d.lanes.push(Lane {
             id,
             name: lane.attribute("name").unwrap_or("Raia").to_string(),
@@ -430,6 +471,11 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
             .iter()
             .find(|l| cy >= l.y && cy < l.y + l.h)
             .map(|l| l.id);
+    }
+    let right = d.nodes.iter().map(|n| n.x + n.w).fold(0.0f32, f32::max);
+    let span = lane_span.max(right + 40.0).max(LANE_WIDTH);
+    if span > LANE_WIDTH {
+        d.lane_width = Some(span);
     }
 
     // Diagram-interchange waypoints let routed arrows survive a BPMN roundtrip.
@@ -566,7 +612,7 @@ pub fn export_svg(path: &Path, d: &Diagram) -> Result<(), String> {
         s.push_str(&format!(
             "<rect x=\"0\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
             num(lane.y),
-            num(LANE_WIDTH),
+            num(d.lane_width()),
             num(lane.h),
             if i % 2 == 0 { "#f8fafc" } else { "#f1f5f9" }
         ));
@@ -1289,7 +1335,7 @@ pub fn export_pdf(path: &Path, d: &Diagram) -> Result<(), String> {
         page.round_rect(
             0.0,
             lane.y,
-            LANE_WIDTH,
+            d.lane_width(),
             lane.h,
             0.0,
             Some(fill),

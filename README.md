@@ -22,6 +22,9 @@ documentação é livre sob CC BY 4.0. O código público fica em
   de usuário, de serviço, de script), subprocesso, decisões exclusiva, paralela e inclusiva,
   e nota de texto.
 - **Raias** com nome, altura ajustável e redistribuição automática dos elementos.
+- **Importar do Bizagi Modeler:** abre o `.bpm` do Bizagi sem renomear ou converter à
+  parte, com raias, elementos, descrições, anotações e trajetos. O arquivo original
+  nunca é sobrescrito: o GutoFlow pede um destino para o projeto nativo ao salvar.
 - **Vários diagramas abertos em abas**, cada um com seu próprio desfazer/refazer.
 - **Edição direta no quadro:** arrastar, mover, selecionar em área, duplicar, renomear no
   lugar (F2 ou duplo clique), setas do teclado, encaixe na grade, alinhamento magnético
@@ -98,7 +101,7 @@ Windows SmartScreen pode dizer “O Windows protegeu o computador”; clique em 
 informações → Executar assim mesmo**. Para conferir o arquivo antes de abrir:
 
 ```powershell
-Get-FileHash .\GutoFlow-Modeler-Setup-0.3.0.exe -Algorithm SHA256
+Get-FileHash .\GutoFlow-Modeler-Setup-0.4.0.exe -Algorithm SHA256
 # compare com o hash em SHA256SUMS.txt
 ```
 
@@ -140,8 +143,8 @@ GitHub Releases, feche a seção “Não lançado” do `CHANGELOG.md`, suba a v
 `Cargo.toml`, faça commit na `main` e envie uma tag:
 
 ```powershell
-git tag -a v0.3.0 -m "GutoFlow Modeler 0.3.0"
-git push origin v0.3.0
+git tag -a v0.4.0 -m "GutoFlow Modeler 0.4.0"
+git push origin v0.4.0
 ```
 
 O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda formatação,
@@ -151,6 +154,34 @@ do changelog e publica os arquivos na release da tag. As capturas de tela exigem
 `scripts\check.ps1 -SkipScreenshots` e as duas capturas continuam obrigatórias na
 verificação local. O workflow também pode ser disparado manualmente (sem publicar) para
 gerar o artefato.
+
+## Importar projetos do Bizagi Modeler
+
+O GutoFlow abre o `.bpm` gerado pelo **Bizagi Modeler** (um pacote ZIP com páginas
+XPDL 2.2) sem precisar renomear nem converter o arquivo à parte. Use **Arquivo → Abrir**
+(Ctrl+O), arraste o arquivo para a janela ou dê duplo clique nele com o GutoFlow
+associado a `.bpm`. O formato é reconhecido pelo conteúdo, então o `.bpm` nativo do
+GutoFlow continua abrindo normalmente.
+
+Da página com mais elementos são importados:
+
+- as raias, com os nomes, a ordem, as alturas e a largura original (o fluxo real de
+  frete extra tem cinco raias e 4579 pixels de largura);
+- tarefas, eventos de início, fim e intermediário, decisões exclusiva, paralela e
+  inclusiva, subprocessos e anotações de texto, com nomes completos, descrições em
+  texto simples, posição e tamanho;
+- as conexões com rótulos e trajetos ortogonais, quando o arquivo do Bizagi os traz;
+- o nome do processo, o autor e a descrição geral.
+
+O diagrama importado é editável como qualquer outro. Ele abre como uma aba **ainda não
+salva**: **Salvar** (Ctrl+S) pergunta onde criar um projeto `.bpm` do GutoFlow e nunca
+sobrescreve o arquivo do Bizagi. **Exportar → BPMN 2.0** também cria uma cópia em BPMN
+com o diagrama.
+
+**Limitações:** somente a página principal é importada; outras páginas, atores,
+bases de dados e regras de negócio do Bizagi não são copiados. Um subprocesso vira um
+elemento do tipo Subprocesso, sem abrir nele a página correspondente. A importação é
+do Bizagi para o GutoFlow; ainda não há exportação de volta para o formato do Bizagi.
 
 ## Opções para salvar e exportar
 
@@ -168,7 +199,7 @@ gerar o artefato.
 | **Exportar → JPG** | Imagem `.jpg` leve, só o diagrama | Onde a pessoa escolher |
 | **Exportar → PDF** | Documento `.pdf` vetorial de uma página, pronto para imprimir | Onde a pessoa escolher |
 | **Exportar → CSV** | Planilha `.csv` (UTF-8 com BOM) dos elementos | Onde a pessoa escolher |
-| **Abrir** (Ctrl+O) | `.bpm`, `.gflow` (versão 0.2), `.fluxo` (versão 0.1) e `.bpmn` | — |
+| **Abrir** (Ctrl+O) | `.bpm` nativo, `.bpm` do Bizagi Modeler, `.gflow` (versão 0.2), `.fluxo` (versão 0.1) e `.bpmn` | — |
 
 **Segurança na gravação:** antes de sobrescrever, o arquivo anterior vira
 `nome.bpm.bak`; a escrita é feita num arquivo temporário e só depois renomeada.
@@ -180,8 +211,8 @@ antigos (`autosave.gflow` e `autosave.fluxo`). Preferências antigas são migrad
 primeira execução. A extensão `.bpm` é o formato próprio do GutoFlow Modeler (JSON
 legível), não o formato binário de outra ferramenta. Um arquivo `.gflow` ou `.fluxo`
 aberto continua no caminho antigo; ao salvar, o conteúdo novo é gravado no mesmo
-arquivo. Arquivos `.bpmn` importados abrem como uma aba ainda não salva, e o primeiro
-**Ctrl+S** pergunta o destino `.bpm`.
+arquivo. Arquivos `.bpmn` e `.bpm` do Bizagi importados abrem como uma aba ainda não
+salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 
 ## Como usar
 
@@ -216,7 +247,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 53 testes automáticos
+cargo test                     # roda os 57 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
@@ -227,7 +258,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 53 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 57 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
@@ -241,7 +272,7 @@ Opções de linha de comando:
 | `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai. |
 | `--export-jpg <arquivo.jpg>` | Exporta só o diagrama de exemplo em JPEG, em fundo claro, e sai. |
 | `--export-pdf <arquivo.pdf>` | Exporta só o diagrama de exemplo em PDF vetorial de uma página e sai. |
-| `<arquivo.bpm>` | Abre o projeto (ou `.gflow`, `.fluxo`, `.bpmn`) ao iniciar. É o que o instalador usa no duplo clique. |
+| `<arquivo.bpm>` | Abre o projeto, o BPMN ou o `.bpm` do Bizagi Modeler (ou `.gflow`, `.fluxo`) ao iniciar. É o que o instalador usa no duplo clique. |
 
 ```powershell
 .\target\debug\gutoflow-modeler.exe --screenshot shots\now.png
@@ -266,7 +297,7 @@ gutoflow-modeler/
 ├─ Cargo.toml, Cargo.lock      dependências fixadas
 ├─ LICENSE                     código sob licença MIT (Copyright 2026 ItsGlutos)
 ├─ LICENSE-DOCS.md             documentação sob CC BY 4.0, com o texto legal em português
-├─ THIRD_PARTY_NOTICES.md      licenças dos 280 pacotes Rust e das fontes embutidas
+├─ THIRD_PARTY_NOTICES.md      licenças dos 284 pacotes Rust e das fontes embutidas
 ├─ README.md                   este arquivo
 ├─ AGENTS.md                   guia de passagem para o próximo agente de código
 ├─ CHANGELOG.md                o que mudou em cada versão
@@ -291,6 +322,7 @@ gutoflow-modeler/
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
    ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
+   ├─ bizagi.rs                leitura do .bpm do Bizagi Modeler (XPDL 2.2 em ZIP)
    ├─ canvas.rs                quadro: zoom, desenho, seleção, arrastar, conectar, minimapa
    ├─ routing.rs               rotas ortogonais, Precisão, alinhamento e sobreposições
    ├─ backdrop.rs              blur real da paleta durante a exclusão por arraste
@@ -346,10 +378,10 @@ exigir comprovação formal, um responsável jurídico pode conferir os arquivos
 
 ## Versão
 
-A versão declarada no `Cargo.toml` é **0.3.0**. Ela reúne a identidade GutoFlow Modeler,
+A versão declarada no `Cargo.toml` é **0.4.0**. Ela reúne a identidade GutoFlow Modeler,
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
 2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
-o autosave, o histórico de versões, o instalador do Windows e a atualização pelo GitHub
-Releases. A versão 0.3.0 está publicada em
-<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.3.0>. O histórico completo
+o autosave, o histórico de versões, a importação de arquivos do Bizagi Modeler, o
+instalador do Windows e a atualização pelo GitHub Releases. A versão 0.4.0 está
+publicada em <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.4.0>. O histórico completo
 está no [CHANGELOG.md](CHANGELOG.md).
