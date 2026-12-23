@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 # SPDX-License-Identifier: MIT
 <#
     Verificação completa do GutoFlow Modeler.
@@ -10,6 +10,8 @@
       4. cargo build                      (compilação)
       5. target\debug\gutoflow-modeler.exe --screenshot shots\check.png
                                           (abre o app de verdade e confere a captura)
+      6. target\debug\gutoflow-modeler.exe --screenshot-presentation shots\check-presentation.png
+                                          (confere também o modo apresentação)
 
     Uso (na raiz do repositório):
         powershell -ExecutionPolicy Bypass -File scripts\check.ps1
@@ -57,5 +59,18 @@ if (-not (Test-Path $shot) -or (Get-Item $shot).Length -lt 10000) {
     exit 1
 }
 
-Write-Host "Tudo certo: formatação, análise estática, testes, build e captura ($((Get-Item $shot).Length) bytes)."
+Write-Host "==> Captura do modo apresentação (--screenshot-presentation)"
+$presentation_shot = Join-Path $root "shots\check-presentation.png"
+if (Test-Path $presentation_shot) { Remove-Item $presentation_shot -Force }
+& $exe --screenshot-presentation $presentation_shot
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "FALHOU: o modo apresentação terminou com código $LASTEXITCODE"
+    exit $LASTEXITCODE
+}
+if (-not (Test-Path $presentation_shot) -or (Get-Item $presentation_shot).Length -lt 10000) {
+    Write-Host "FALHOU: a captura do modo apresentação não foi gerada ou está vazia"
+    exit 1
+}
+
+Write-Host "Tudo certo: formatação, análise estática, testes, build e as duas capturas ($((Get-Item $shot).Length) e $((Get-Item $presentation_shot).Length) bytes)."
 exit 0

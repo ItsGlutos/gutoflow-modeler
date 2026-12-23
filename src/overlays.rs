@@ -933,13 +933,22 @@ impl App {
                                 ("Shift + clique", "Selecionar vários elementos"),
                                 ("Setas do teclado", "Mover a seleção (com Shift, mais rápido)"),
                                 ("Ctrl+Shift+L", "Alternar entre os temas claro e escuro"),
-                                ("Esc", "Cancelar a ferramenta atual"),
+                                ("F5", "Entrar ou sair do modo apresentação"),
+                                ("Esc", "Cancelar a ferramenta atual; no modo apresentação, sair"),
                             ] {
                                 ui.label(RichText::new(k).size(12.0).color(t.accent_text).strong());
                                 ui.label(RichText::new(d).size(12.0).color(t.text));
                                 ui.end_row();
                             }
                         });
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(
+                            "Modo apresentação (F5): só o diagrama na tela, sem menus nem edição. Encoste o ponteiro na borda de cima ou de baixo para mostrar os controles de saída, zoom e ajuste; arrastar move a tela e Ctrl+roda dá zoom. Pressione ESC para voltar ao editor.",
+                        )
+                        .size(12.0)
+                        .color(t.muted),
+                    );
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new("Salvando com segurança")

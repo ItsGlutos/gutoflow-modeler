@@ -453,6 +453,13 @@ impl App {
                     });
                     ui.menu_button(RichText::new("Ajuda").size(12.5), |ui| self.menu_ajuda(ui));
                     ui.separator();
+                    let present = soft_button(ui, "Apresentar")
+                        .on_hover_text("Modo apresentação: só o diagrama, sem edição (F5)");
+                    self.present_button_rect = present.rect;
+                    if present.clicked() {
+                        self.enter_presentation(ctx);
+                    }
+                    ui.separator();
 
                     if toggle_btn(ui, "Selecionar", self.tool == Tool::Select)
                         .on_hover_text("Selecionar e mover elementos (V)")
@@ -1101,6 +1108,15 @@ impl App {
 
     pub fn menu_exibir(&mut self, ui: &mut Ui) {
         ui.set_min_width(240.0);
+        if ui
+            .add(Button::new("Modo apresentação").shortcut_text("F5"))
+            .on_hover_text("Mostra só o diagrama, sem menus nem edição; pressione ESC para sair")
+            .clicked()
+        {
+            ui.close_menu();
+            self.enter_presentation(ui.ctx());
+        }
+        ui.separator();
         if ui
             .add(Button::new("Ajustar à tela").shortcut_text("Ctrl+0"))
             .clicked()

@@ -8,6 +8,7 @@ mod io;
 mod model;
 mod overlays;
 mod panels;
+mod presentation;
 mod props;
 mod routing;
 #[cfg(test)]
@@ -106,7 +107,9 @@ fn app_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
-    let shot = parse_arg("--screenshot");
+    let presentation_shot = parse_arg("--screenshot-presentation");
+    let start_in_presentation = presentation_shot.is_some();
+    let shot = parse_arg("--screenshot").or(presentation_shot);
     if let Some(path) = parse_arg("--export-pdf") {
         if let Err(error) = io::export_pdf(&path, &model::sample()) {
             eprintln!("{error}");
@@ -144,6 +147,13 @@ fn main() -> eframe::Result {
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, shot, export_image)))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                shot,
+                export_image,
+                start_in_presentation,
+            )))
+        }),
     )
 }

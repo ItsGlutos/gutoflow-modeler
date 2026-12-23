@@ -8,6 +8,17 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
+  apresentação** ou **F5** escondem menus, painéis e barras de edição e deixam só o
+  diagrama, ajustado à tela. O quadro fica somente para leitura: arrastar move a tela,
+  a roda rola e Ctrl+roda (ou Ctrl+=/− e Ctrl+0) controla o zoom; cliques, duplo
+  clique, seleção, atalhos de edição e arquivos arrastados não alteram o projeto. As
+  barras de controle (sair, zoom e ajustar à tela) ficam recolhidas acima e abaixo da
+  janela e deslizam para dentro quando o ponteiro encosta na borda, sumindo de novo ao
+  sair. Ao entrar, sempre aparece o aviso **“Modo apresentação · Pressione ESC para
+  sair”**; **ESC** (ou **F5**) volta ao editor sem desfazer nada. Se houver alterações
+  não salvas e a janela for fechada durante a apresentação, o programa volta ao editor
+  e pergunta antes de sair.
 - **Projeto nativo `.bpm`:** arquivos criados e modificados pelo GutoFlow Modeler agora
   usam a extensão `.bpm` (continua sendo o projeto JSON legível `gutoflow-modeler`), com
   cópia de segurança `.bpm.bak` e autosave `autosave.bpm`. Projetos `.gflow` da versão

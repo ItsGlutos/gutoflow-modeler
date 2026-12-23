@@ -166,6 +166,11 @@ pub struct App {
     pub image_export_quit: bool,
     pub exit_prompt: bool,
     pub allow_close: bool,
+    /// Presentation mode hides the editor chrome and makes the canvas read-only.
+    pub presenting: bool,
+    pub presentation: crate::presentation::Presentation,
+    /// Screen rectangle of the toolbar's "Apresentar" button.
+    pub present_button_rect: egui::Rect,
     /// Time and position of the last click on the canvas, used to require that a
     /// double click really happens twice on the same spot.
     pub last_canvas_click: Option<(f64, Pos2)>,
@@ -176,9 +181,15 @@ impl App {
         cc: &eframe::CreationContext<'_>,
         shot_path: Option<PathBuf>,
         export_image: Option<(PathBuf, RasterFormat)>,
+        start_in_presentation: bool,
     ) -> Self {
         let cfg = io::load_config();
         let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_image, true);
+        if start_in_presentation && app.shot.is_some() {
+            app.presenting = true;
+            app.presentation = crate::presentation::Presentation::starting();
+            app.needs_fit = true;
+        }
         app.backdrop_blur = cc.gl.as_ref().and_then(|gl| {
             crate::backdrop::BackdropBlur::new(Arc::clone(gl))
                 .ok()
@@ -253,6 +264,9 @@ impl App {
             image_export_quit: false,
             exit_prompt: false,
             allow_close: false,
+            presenting: false,
+            presentation: crate::presentation::Presentation::default(),
+            present_button_rect: egui::Rect::NOTHING,
             last_canvas_click: None,
         };
         app.docs.push(Doc::new(sample(), None));
@@ -643,6 +657,14 @@ impl App {
         if self.canvas_rect.width() > 60.0 {
             let b = self.docs[self.active].diagram.bounds();
             self.view.fit_clean(self.canvas_rect, b);
+            self.needs_fit = false;
+        }
+    }
+
+    pub fn fit_presentation(&mut self) {
+        if self.canvas_rect.width() > 60.0 {
+            let b = self.docs[self.active].diagram.bounds();
+            self.view.fit_presentation(self.canvas_rect, b);
             self.needs_fit = false;
         }
     }
@@ -1057,6 +1079,20 @@ impl App {
 
     // ---------- Screenshots ----------
 
+    pub(crate) fn screenshot_tick(&mut self, ctx: &Context) {
+        if let Some(shot) = &mut self.shot {
+            shot.frames += 1;
+            ctx.request_repaint();
+            if shot.frames >= 120 && !shot.requested {
+                shot.requested = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+            }
+            if shot.frames > 900 {
+                std::process::exit(2);
+            }
+        }
+    }
+
     fn handle_screenshot(&mut self, ctx: &Context) {
         let mut captured: Option<egui::ColorImage> = None;
         ctx.input(|i| {
@@ -1126,6 +1162,44 @@ impl App {
     // ---------- Shortcuts ----------
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
+        // Presentation mode is a viewer: only leaving and changing the view are
+        // accepted, so editing shortcuts never reach the document.
+        if self.presenting {
+            let mut leave = false;
+            let mut fit = false;
+            let mut zoom_in = false;
+            let mut zoom_out = false;
+            ctx.input(|i| {
+                if i.key_pressed(Key::Escape) || i.key_pressed(Key::F5) {
+                    leave = true;
+                }
+                let cmd = i.modifiers.command;
+                if cmd && i.key_pressed(Key::Num0) {
+                    fit = true;
+                }
+                if cmd && (i.key_pressed(Key::Equals) || i.key_pressed(Key::Plus)) {
+                    zoom_in = true;
+                }
+                if cmd && i.key_pressed(Key::Minus) {
+                    zoom_out = true;
+                }
+            });
+            if leave {
+                self.exit_presentation();
+                ctx.request_repaint();
+                return;
+            }
+            if fit {
+                self.fit_presentation();
+            }
+            if zoom_in {
+                self.zoom_by(1.2);
+            }
+            if zoom_out {
+                self.zoom_by(1.0 / 1.2);
+            }
+            return;
+        }
         // Only a focused text field should swallow single-key shortcuts; egui also gives
         // plain focus to buttons and the canvas, which must not disable Delete, Ctrl+Z, etc.
         let typing = ctx
@@ -1148,6 +1222,7 @@ impl App {
         let mut act_select_tool = false;
         let mut act_connect_tool = false;
         let mut act_theme = false;
+        let mut act_present = false;
         let mut nudge = egui::Vec2::ZERO;
 
         ctx.input(|i| {
@@ -1183,6 +1258,9 @@ impl App {
             }
             if cmd && i.key_pressed(Key::Num0) {
                 act_fit = true;
+            }
+            if i.key_pressed(Key::F5) {
+                act_present = true;
             }
             if cmd && i.modifiers.shift && i.key_pressed(Key::L) {
                 act_theme = true;
@@ -1315,6 +1393,9 @@ impl App {
             }
             self.commit_edit(before);
         }
+        if act_present {
+            self.enter_presentation(ctx);
+        }
     }
 }
 
@@ -1326,18 +1407,30 @@ impl App {
         if active_theme(ctx) != self.theme {
             apply_style(ctx, self.theme);
         }
-        // Ask before closing the window when any tab has unsaved changes.
+        // Ask before closing the window when any tab has unsaved changes. In
+        // presentation mode the question waits until the editor is visible again.
         if !self.allow_close
             && ctx.input(|i| i.viewport().close_requested())
             && self.docs.iter().any(|d| d.dirty)
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.presenting {
+                self.exit_presentation();
+            }
             self.exit_prompt = true;
         }
         self.handle_screenshot(ctx);
-        self.handle_dropped_files(ctx);
+        if !self.presenting {
+            // Files dropped on the window do not open or replace diagrams while presenting.
+            self.handle_dropped_files(ctx);
+        }
         self.handle_shortcuts(ctx);
         self.autosave_tick();
+
+        if self.presenting {
+            self.presentation_frame(ctx);
+            return;
+        }
 
         self.issues = self.docs[self.active].diagram.validate();
         self.overlaps = if self.precision {
@@ -1412,17 +1505,7 @@ impl App {
         if self.image_export.is_some() {
             ctx.request_repaint();
         }
-        if let Some(shot) = &mut self.shot {
-            shot.frames += 1;
-            ctx.request_repaint();
-            if shot.frames >= 120 && !shot.requested {
-                shot.requested = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-            }
-            if shot.frames > 900 {
-                std::process::exit(2);
-            }
-        }
+        self.screenshot_tick(ctx);
     }
 }
 

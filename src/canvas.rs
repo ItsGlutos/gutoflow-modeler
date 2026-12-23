@@ -58,6 +58,12 @@ impl View {
         self.fit_padded(rect, bounds, vec2(44.0, 44.0), 32.0);
     }
 
+    /// Fit while presenting: leave room for the start hint and the edge bars,
+    /// which overlap the top and bottom of the window when they slide in.
+    pub fn fit_presentation(&mut self, rect: Rect, bounds: Rect) {
+        self.fit_padded(rect, bounds, vec2(40.0, 56.0), 60.0);
+    }
+
     fn fit_padded(&mut self, rect: Rect, bounds: Rect, pad: Vec2, top: f32) {
         let usable = Rect::from_min_max(
             pos2(rect.left() + 18.0, rect.top() + top),
@@ -668,7 +674,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         )
     });
     let pos = ptr.interact_pos();
-    let hovered = resp.hovered();
+    let presenting = app.presenting;
+    let over_canvas = resp.hovered();
+    // Presentation is a read-only viewer: all element hit-testing and editing
+    // below is driven by `hovered`, which is disabled in that mode.
+    let hovered = over_canvas && !presenting;
     let view = app.view;
     let world = pos.map(|p| view.to_world(rect, p));
 
@@ -757,6 +767,33 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         } else if scroll != Vec2::ZERO {
             app.view.pan += scroll;
+        }
+    }
+
+    if presenting {
+        // Dragging the diagram itself pans the view; it never selects or moves
+        // anything. Wheel and Ctrl+wheel keep their usual scroll/zoom behavior.
+        let starting_pan = over_canvas
+            && (ptr.button_pressed(egui::PointerButton::Primary)
+                || ptr.button_pressed(egui::PointerButton::Middle))
+            && !matches!(app.drag, Some(DragState::Pan));
+        if starting_pan {
+            // The pointer may have moved in the same frame as the press; that
+            // pre-press travel must not pan the view.
+            app.view.pan -= ptr.delta();
+            app.drag = Some(DragState::Pan);
+        }
+        if over_canvas && !ptr.any_down() {
+            if (zoom_delta - 1.0).abs() > 0.001 {
+                if let Some(p) = pos {
+                    app.view.zoom_around(rect, p, zoom_delta);
+                }
+            } else if scroll != Vec2::ZERO {
+                app.view.pan += scroll;
+            }
+        }
+        if over_canvas && !matches!(app.drag, Some(DragState::Pan)) {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
     }
 
@@ -1131,7 +1168,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.quick_next_rect = egui::Rect::NOTHING;
         }
     }
-    if resp.clicked() {
+    if !presenting && resp.clicked() {
         if let Some(p) = pos {
             app.last_canvas_click = Some((now, p));
         }
@@ -1226,7 +1263,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     // Adjustable route handles for the selected connection. Each dot sits on
     // the midpoint of a straight segment; dragging it moves that whole segment.
-    if !export_light {
+    if !export_light && !presenting {
         if let Some(selected_id) = app.selected_flow {
             if let Some((_, pts, _)) = paths.iter().find(|(id, _, _)| *id == selected_id) {
                 let spts: Vec<Pos2> = pts.iter().map(|p| view.to_screen(rect, *p)).collect();
@@ -1260,26 +1297,28 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // Selection outlines and handles.
-    for id in &app.selection {
-        if let Some(n) = d.node(*id) {
-            let sr = screen_rect(view, rect, n.rect()).expand(3.0);
-            outline(&painter, sr, 9.0, Stroke::new(2.0_f32, t.accent_stroke));
-            if app.selection.len() == 1 && app.drag.is_none() && !export_light {
-                let hs = 4.0;
-                for corner in [
-                    sr.left_top(),
-                    sr.right_top(),
-                    sr.left_bottom(),
-                    sr.right_bottom(),
-                ] {
-                    let hr = Rect::from_center_size(corner, Vec2::splat(hs * 2.0));
-                    rrect_stroke(
-                        &painter,
-                        hr,
-                        2.0,
-                        t.canvas,
-                        Stroke::new(1.6_f32, t.accent_stroke),
-                    );
+    if !presenting {
+        for id in &app.selection {
+            if let Some(n) = d.node(*id) {
+                let sr = screen_rect(view, rect, n.rect()).expand(3.0);
+                outline(&painter, sr, 9.0, Stroke::new(2.0_f32, t.accent_stroke));
+                if app.selection.len() == 1 && app.drag.is_none() && !export_light {
+                    let hs = 4.0;
+                    for corner in [
+                        sr.left_top(),
+                        sr.right_top(),
+                        sr.left_bottom(),
+                        sr.right_bottom(),
+                    ] {
+                        let hr = Rect::from_center_size(corner, Vec2::splat(hs * 2.0));
+                        rrect_stroke(
+                            &painter,
+                            hr,
+                            2.0,
+                            t.canvas,
+                            Stroke::new(1.6_f32, t.accent_stroke),
+                        );
+                    }
                 }
             }
         }
@@ -1287,6 +1326,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     // Connection ports.
     if !export_light
+        && !presenting
         && app.tool != Tool::Connect
         && !matches!(
             app.drag,
@@ -1311,11 +1351,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // Connection preview (port drag or the Connect tool).
-    let preview: Option<(Id, Pos2)> = match &app.drag {
-        Some(DragState::Connect { from, cursor }) => Some((*from, *cursor)),
-        _ => app
-            .connect_from
-            .map(|from| (from, world.unwrap_or(pos2(0.0, 0.0)))),
+    let preview: Option<(Id, Pos2)> = if presenting {
+        None
+    } else {
+        match &app.drag {
+            Some(DragState::Connect { from, cursor }) => Some((*from, *cursor)),
+            _ => app
+                .connect_from
+                .map(|from| (from, world.unwrap_or(pos2(0.0, 0.0)))),
+        }
     };
     if let Some((from, cursor)) = preview {
         if let Some(n) = d.node(from) {
@@ -1340,92 +1384,94 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    // Marquee.
-    if let Some(DragState::Marquee { start, .. }) = &app.drag {
-        if let Some(w) = world {
-            let a = view.to_screen(rect, *start);
-            let b = view.to_screen(rect, w);
-            if (b - a).length() > 6.0 {
-                // A real drag is not the first half of a double click.
-                app.last_canvas_click = None;
-            }
-            let r = Rect::from_two_pos(a, b);
-            painter.rect_filled(
-                r,
-                CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(
-                    t.accent.r(),
-                    t.accent.g(),
-                    t.accent.b(),
-                    if t.is_light { 38 } else { 24 },
-                ),
-            );
-            outline(&painter, r, 0.0, Stroke::new(1.0_f32, t.accent_stroke));
-        }
-    }
-
-    // Alignment guides while moving.
-    if let Some(DragState::Move { orig, .. }) = &app.drag {
-        let ids: Vec<Id> = orig.iter().map(|(id, _)| *id).collect();
-        let (xs, ys) = routing::alignment_guides(d, &ids, 0.6);
-        let guide_stroke = Stroke::new(
-            1.1_f32,
-            Color32::from_rgba_unmultiplied(t.amber.r(), t.amber.g(), t.amber.b(), 200),
-        );
-        for x in xs {
-            let sx = view.to_screen(rect, pos2(x, 0.0)).x;
-            dashed(
-                &painter,
-                &[pos2(sx, rect.top()), pos2(sx, rect.bottom())],
-                guide_stroke,
-                6.0,
-            );
-        }
-        for y in ys {
-            let sy = view.to_screen(rect, pos2(0.0, y)).y;
-            dashed(
-                &painter,
-                &[pos2(rect.left(), sy), pos2(rect.right(), sy)],
-                guide_stroke,
-                6.0,
-            );
-        }
-    }
-
-    // Ghost while dragging a new element from the palette.
-    if let Some(kind) = app.palette_drag {
-        if let Some(p) = pos {
-            if rect.contains(p) {
-                let size = kind.default_size() * zoom;
-                let r = Rect::from_center_size(p, size);
+    if !presenting {
+        // Marquee.
+        if let Some(DragState::Marquee { start, .. }) = &app.drag {
+            if let Some(w) = world {
+                let a = view.to_screen(rect, *start);
+                let b = view.to_screen(rect, w);
+                if (b - a).length() > 6.0 {
+                    // A real drag is not the first half of a double click.
+                    app.last_canvas_click = None;
+                }
+                let r = Rect::from_two_pos(a, b);
                 painter.rect_filled(
                     r,
-                    CornerRadius::same(8),
+                    CornerRadius::ZERO,
                     Color32::from_rgba_unmultiplied(
                         t.accent.r(),
                         t.accent.g(),
                         t.accent.b(),
-                        if t.is_light { 58 } else { 42 },
+                        if t.is_light { 38 } else { 24 },
                     ),
                 );
-                outline(&painter, r, 8.0, Stroke::new(1.6_f32, t.accent_stroke));
-                text_in_rect(
-                    ui,
+                outline(&painter, r, 0.0, Stroke::new(1.0_f32, t.accent_stroke));
+            }
+        }
+
+        // Alignment guides while moving.
+        if let Some(DragState::Move { orig, .. }) = &app.drag {
+            let ids: Vec<Id> = orig.iter().map(|(id, _)| *id).collect();
+            let (xs, ys) = routing::alignment_guides(d, &ids, 0.6);
+            let guide_stroke = Stroke::new(
+                1.1_f32,
+                Color32::from_rgba_unmultiplied(t.amber.r(), t.amber.g(), t.amber.b(), 200),
+            );
+            for x in xs {
+                let sx = view.to_screen(rect, pos2(x, 0.0)).x;
+                dashed(
                     &painter,
-                    r,
-                    kind.label(),
-                    12.0,
-                    t.text,
-                    Align2::CENTER_CENTER,
-                    2,
+                    &[pos2(sx, rect.top()), pos2(sx, rect.bottom())],
+                    guide_stroke,
+                    6.0,
                 );
+            }
+            for y in ys {
+                let sy = view.to_screen(rect, pos2(0.0, y)).y;
+                dashed(
+                    &painter,
+                    &[pos2(rect.left(), sy), pos2(rect.right(), sy)],
+                    guide_stroke,
+                    6.0,
+                );
+            }
+        }
+
+        // Ghost while dragging a new element from the palette.
+        if let Some(kind) = app.palette_drag {
+            if let Some(p) = pos {
+                if rect.contains(p) {
+                    let size = kind.default_size() * zoom;
+                    let r = Rect::from_center_size(p, size);
+                    painter.rect_filled(
+                        r,
+                        CornerRadius::same(8),
+                        Color32::from_rgba_unmultiplied(
+                            t.accent.r(),
+                            t.accent.g(),
+                            t.accent.b(),
+                            if t.is_light { 58 } else { 42 },
+                        ),
+                    );
+                    outline(&painter, r, 8.0, Stroke::new(1.6_f32, t.accent_stroke));
+                    text_in_rect(
+                        ui,
+                        &painter,
+                        r,
+                        kind.label(),
+                        12.0,
+                        t.text,
+                        Align2::CENTER_CENTER,
+                        2,
+                    );
+                }
             }
         }
     }
 
     // One red exclamation per overlap, never just one per element. Markers are
     // hidden when Precision is off and in clean PNG exports.
-    if !export_light && app.precision {
+    if !export_light && app.precision && !presenting {
         draw_overlap_markers(&painter, rect, view, &app.overlaps);
     }
 
@@ -1442,16 +1488,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Align2::CENTER_CENTER,
             1,
         );
-        text_in_rect(
-            ui,
-            &painter,
-            Rect::from_min_max(pos2(hint.min.x, hint.center().y), hint.max),
-            "Arraste um elemento da paleta ou dê um clique duplo no quadro",
-            12.5,
-            t.faint,
-            Align2::CENTER_CENTER,
-            1,
-        );
+        if !presenting {
+            text_in_rect(
+                ui,
+                &painter,
+                Rect::from_min_max(pos2(hint.min.x, hint.center().y), hint.max),
+                "Arraste um elemento da paleta ou dê um clique duplo no quadro",
+                12.5,
+                t.faint,
+                Align2::CENTER_CENTER,
+                1,
+            );
+        }
     }
 }
 

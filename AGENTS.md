@@ -42,6 +42,8 @@ recuperação e histórico de versões.
    - `--export-png <arquivo.png>`, `--export-jpg <arquivo.jpg>` são outros modos assistidos
      (exportam só o diagrama, fundo claro); `--export-pdf <arquivo.pdf>` exporta o
      diagrama de exemplo em PDF vetorial e sai sem abrir janela.
+   - `--screenshot-presentation <arquivo.png>` usa o mesmo modo assistido já dentro do modo
+     apresentação; `scripts\check.ps1` confere essa captura além da captura normal.
 5. **Textos vistos pela pessoa são em português do Brasil**, com voz direta e sem
    jargão técnico (o menu "Ajuda → Atalhos e dicas" é o tom de referência).
 6. **Compatibilidade de arquivos:** o projeto nativo novo usa `.bpm`, mas tudo o que as
@@ -71,7 +73,8 @@ recuperação e histórico de versões.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 35 testes automáticos
+cargo test                             # 39 testes automáticos
+cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
 cargo build --release                  # target\release\gutoflow-modeler.exe (sem console)
@@ -84,23 +87,27 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 - No Windows, o build `release` usa `#![windows_subsystem = "windows"]` e não abre
   console; para ver logs de pânico use `cargo run` (debug).
 - `shots/` é ignorada pelo git; as capturas oficiais versionadas são `docs/screenshot.png`
-  (tema escuro) e `docs/screenshot-light.png` (tema claro). Ao mudar algo visível, refaça
-  as duas e confira a olho.
+  (tema escuro), `docs/screenshot-light.png` (tema claro) e `docs/presentation.png`
+  (modo apresentação). Ao mudar algo visível, refaça-as e confira a olho. Para gerar as
+  capturas com as preferências visuais oficiais sem tocar no `%APPDATA%` real, aponte
+  `APPDATA` para uma pasta temporária com um `GutoFlowModeler\config.json` (sem BOM; o
+  PowerShell 5.1 grava BOM com `Set-Content -Encoding utf8`).
 
 ## 4. Mapa do código (`src/`)
 
 | Arquivo | Responsabilidade | Pontos de entrada importantes |
 | --- | --- | --- |
-| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` (`--screenshot`, `--export-png`, `--export-jpg`, `--export-pdf`) |
-| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `handle_shortcuts` |
+| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
+| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
-| `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
+| `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`fit_presentation`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
+| `presentation.rs` | Modo apresentação (quadro somente leitura e barras que entram/saem nas bordas) | `Presentation` (`top_reveal`, `top_bar`, `exit_button`, `fit_button`, `hint_active`), `Presentation::starting`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_chrome` |
 | `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
@@ -108,6 +115,9 @@ Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos
 valida (para o painel Verificar) → desenha `top_bar`, `toolbar`, `status_bar`, `left_panel`,
 `right_panel`, `central` (quadro) → `overlays` → `windows` → agenda repintura só se
 necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
+Com `App.presenting == true`, o quadro retorna cedo e chama `presentation_frame`: só o
+`canvas` em tela cheia, as barras de borda e o aviso inicial; `issues`/`overlaps` não são
+recalculados e todos os diálogos ficam suprimidos.
 
 ### Estado e ciclo de vida
 
@@ -118,6 +128,11 @@ necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
   (janela de criação aberta), `palette_rect` e `palette_drop_active` (alvo de exclusão),
   `overlaps` (recalculado por quadro somente com `precision` ligada; vazio caso contrário) e
   `backdrop_blur` (criado em `App::new` quando há contexto OpenGL).
+- `App.presenting: bool` e `App.presentation: Presentation` guardam o modo apresentação.
+  `enter_presentation(ctx)` limpa seleção, popups, ferramentas e diálogos, desfaz um
+  arraste em andamento e liga `needs_fit`; `exit_presentation()` só desliga o modo, limpa
+  `drag` e volta a ajustar a vista. `present_button_rect` é a área do botão **Apresentar**
+  da barra de ferramentas (também usada pelos testes de interface).
 - `push_undo()` guarda um instantâneo antes de cada ação (limite de 100 passos) e marca
   `dirty`. `commit_edit(before)` é para edições contínuas de texto/campos e junta
   alterações feitas em menos de 700 ms num único passo de desfazer.
@@ -276,13 +291,32 @@ abas estão salvas.
   selecionada), Verificar (lista de pendências com foco no elemento), Histórico (versões
   guardadas + restaurar, contadores de desfazer/refazer).
 - **Atalhos:** Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z/Ctrl+Y, Ctrl+D, Delete, F2,
-  Ctrl+A, Ctrl+0, Ctrl+=/−, Ctrl+Shift+L (tema), Esc, V, C. A tabela completa e a lista de
-  salvamento ficam em `overlays.rs` (`windows`).
+  Ctrl+A, Ctrl+0, Ctrl+=/−, Ctrl+Shift+L (tema), F5 (modo apresentação), Esc, V, C. A
+  tabela completa e a lista de salvamento ficam em `overlays.rs` (`windows`).
+- **Modo apresentação (F5):** entra pelo botão **Apresentar**, **Exibir → Modo
+  apresentação** ou **F5**, e sai por **ESC** (ou F5). `App::frame` desenha apenas o quadro
+  em tela cheia mais o aviso transitório `Modo apresentação · Pressione ESC para sair`
+  (`HINT_TEXT`, 6 s, renovado a cada entrada). Não há menus, painéis, minimapa, barra de
+  zoom, seleção, portas, alças, marcadores de Precisão nem janelas. O canvas zera o
+  `hovered` de edição em `canvas::show`; só o arraste com botão principal/do meio (que vira
+  `DragState::Pan`), a roda e Ctrl+roda continuam ativos. `handle_shortcuts` aceita somente
+  ESC/F5, Ctrl+0, Ctrl+= e Ctrl+−; arquivos soltos são ignorados. A barra superior (título,
+  **Sair da apresentação · ESC**) e a inferior (zoom e **Ajustar à tela**) ficam recolhidas
+  fora da janela e deslizam em 0,16 s quando o ponteiro entra nos 8 px da borda
+  correspondente (`EDGE_ZONE`), permanecendo abertas enquanto o ponteiro está sobre elas.
+  O fechamento da janela com alterações não salvas cancela o fechamento, sai da
+  apresentação e abre o diálogo normal de salvar. A vista usa `View::fit_presentation`
+  (margem maior em cima/baixo para o aviso e as barras não cobrirem o diagrama), não o
+  `fit_clean` das exportações. Em capturas assistidas o ponteiro é ignorado para as barras
+  ficarem fechadas e o primeiro ajuste espera 4 quadros para a janela terminar de mudar o
+  tamanho.
 - **Fechamento:** aba ou janela com alterações não salvas pergunta antes (Salvar tudo e
   sair / Sair sem salvar / Cancelar). O fechamento da janela é cancelado com
   `ViewportCommand::CancelClose` até a pessoa decidir.
 - **Repintura sob demanda:** em repouso, `App::frame` só chama `request_repaint_after` para
-  avisos temporários, autosave pendente, exportação PNG e captura. Durante um arraste
+  avisos temporários, autosave pendente, exportação PNG, captura e aviso do modo
+  apresentação. Nesse modo, só há repintura contínua durante a animação das barras; em
+  repouso valem as mesmas regras de autosave e do aviso. Durante um arraste
   (`drag.is_some()`) ou com `palette_drop_active`, pede repintura contínua para as guias,
   alças e o blur responderem na hora; isso para assim que o botão é solto. Não peça
   repintura contínua sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
@@ -323,7 +357,7 @@ abas estão salvas.
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
-- `src/tests.rs` (18 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (22 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
   layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
   exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
@@ -331,7 +365,10 @@ abas estão salvas.
   fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
   seta, Precisão desligada ocultando alertas e usando rota automática, ativação
   replanejando setas existentes com desfazer, exemplo embutido, abertura com Precisão já
-  ligada, ímã de alinhamento, troca/persistência de tema e o teste de carga. O `Harness`
+  ligada, ímã de alinhamento, troca/persistência de tema, o modo apresentação (somente
+  leitura, atalhos bloqueados, barras que entram/saem nas bordas, saída por ESC, aviso
+  renovado, fechamento com trabalho não salvo e rollback de arraste interrompido) e o
+  teste de carga. O `Harness`
   redireciona `APPDATA` para uma pasta temporária para que
   cliques em preferências não alterem a configuração real de quem roda os testes.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,

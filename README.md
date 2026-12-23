@@ -10,6 +10,8 @@ documentação é livre sob CC BY 4.0. O código público fica em
 
 ![Tela do GutoFlow Modeler no tema claro](docs/screenshot-light.png)
 
+![Modo apresentação: só o diagrama e o aviso de que ESC sai do modo](docs/presentation.png)
+
 > **Para agentes de código:** leia primeiro o [AGENTS.md](AGENTS.md). Ele tem os comandos,
 > o mapa dos módulos, as regras que não podem ser quebradas e as armadilhas conhecidas.
 
@@ -50,6 +52,12 @@ documentação é livre sob CC BY 4.0. O código público fica em
   barra superior (atalho **Ctrl+Shift+L**) e a escolha é guardada para a próxima abertura.
   O amarelo é o destaque das ações, seleções e ferramentas ativas nos dois temas; a
   exportação de imagem continua limpa e com fundo claro.
+- **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
+  apresentação** ou **F5** esconde menus, painéis e barras de edição e mostra só o
+  diagrama. Nada no quadro é clicável ou editável: arrastar move a tela e Ctrl+roda dá
+  zoom. As barras de sair, zoom e ajuste à tela ficam recolhidas e deslizam para dentro
+  quando o ponteiro encosta nas bordas de cima ou de baixo. O aviso de **ESC para sair**
+  aparece sempre que o modo é iniciado; ESC (ou F5) volta ao editor.
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
 
 ## Opções para salvar e exportar
@@ -98,6 +106,9 @@ legível), não o formato binário de outra ferramenta.
    que passa por um elemento ou cruza perpendicularmente outra seta.
 6. Salve com **Ctrl+S** em `.bpm` (ou use **Exportar** para gerar `.gflow`, BPMN, SVG,
    PNG, JPG, PDF ou CSV).
+7. Para exibir o diagrama sem menus, clique em **Apresentar** (ou pressione **F5**).
+   Encoste o ponteiro na borda de cima para ver o botão de sair e na borda de baixo para
+   zoom e ajuste à tela; **ESC** volta ao editor.
 
 A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
 
@@ -109,7 +120,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 35 testes automáticos
+cargo test                     # roda os 39 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
@@ -123,6 +134,7 @@ Opções de linha de comando:
 | Opção | Para que serve |
 | --- | --- |
 | `--screenshot <arquivo.png>` | Abre a janela sem roubar o foco, desenha ~120 quadros, salva a captura e sai. |
+| `--screenshot-presentation <arquivo.png>` | Igual à anterior, já no modo apresentação, com o aviso de ESC visível. |
 | `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai (usado em testes). |
 | `--export-jpg <arquivo.jpg>` | Exporta só o diagrama de exemplo em JPEG, em fundo claro, e sai. |
 | `--export-pdf <arquivo.pdf>` | Exporta só o diagrama de exemplo em PDF vetorial de uma página e sai. |
@@ -166,6 +178,7 @@ gutoflow-modeler/
    ├─ panels.rs                barra superior, abas, menus, barra de ferramentas, paleta, status
    ├─ props.rs                 painel direito: propriedades, verificação, histórico
    ├─ overlays.rs              diálogos, busca rápida, renomear, avisos, menus de contexto
+   ├─ presentation.rs          modo apresentação: quadro somente leitura e barras nas bordas
    ├─ ui.rs                    temas, estilos e desenho de widgets
    └─ tests.rs                 testes de interface sem janela (quadro sintético)
 ```

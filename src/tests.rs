@@ -199,6 +199,10 @@ impl Harness {
         self.app.needs_fit = true;
         self.idle(3);
     }
+
+    fn diagram_snapshot(&self) -> String {
+        format!("{:?}", self.app.docs[self.app.active].diagram)
+    }
 }
 
 #[test]
@@ -1290,4 +1294,277 @@ fn theme_button_shortcut_and_restart_keep_the_chosen_palette() {
     assert_eq!(app.theme, ui::Theme::Light);
     assert_eq!(ui::active_theme(&ctx), ui::Theme::Light);
     assert!(ui::palette(&ctx).is_light);
+}
+
+#[test]
+fn presentation_mode_is_read_only_and_escape_returns_to_editor() {
+    let mut h = Harness::new();
+    let before = h.diagram_snapshot();
+    let editor_canvas = h.app.canvas_rect;
+    let undo_before = h.app.docs[h.app.active].undo.len();
+
+    // Start from an editing state: selected element and the creation popup open.
+    let start = h.node("Solicitar compra");
+    h.click_at(h.screen(start.center()));
+    assert!(h.app.selection.contains(&start.id));
+    assert!(h.app.quick_next.is_some());
+
+    // F5 enters; every editing state is closed, and the ESC warning is shown again.
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(h.app.presenting);
+    assert!(h.app.selection.is_empty());
+    assert!(h.app.selected_flow.is_none());
+    assert!(h.app.quick_next.is_none());
+    assert!(h.app.quick_add.is_none());
+    assert!(h.app.rename.is_none());
+    assert!(h.app.presentation.hint_active());
+    assert!(h.app.presentation.hint_started.is_some());
+    assert!(crate::presentation::HINT_TEXT.contains("ESC"));
+    assert!(!h.app.presentation.top_open);
+    assert!(!h.app.presentation.bottom_open);
+    assert!(
+        h.app.canvas_rect.width() > editor_canvas.width() + 400.0,
+        "palette, inspector and toolbars are hidden: {:?} vs {:?}",
+        h.app.canvas_rect,
+        editor_canvas
+    );
+    h.idle(2);
+
+    // Clicking, double-clicking and dragging over the diagram never edits it.
+    let center = h.screen(start.center());
+    h.click_at(center);
+    assert!(h.app.selection.is_empty());
+    assert!(h.app.quick_next.is_none());
+    assert!(h.app.rename.is_none());
+    let empty_spot = h.app.canvas_rect.left_top() + egui::vec2(30.0, 170.0);
+    h.double_click_at(empty_spot);
+    assert!(h.app.quick_add.is_none());
+    assert!(h.app.quick_next.is_none());
+    let pan_before = h.app.view.pan;
+    h.press(center, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=4 {
+        h.move_to(center + egui::vec2(20.0 * i as f32, 10.0 * i as f32));
+    }
+    h.release(
+        center + egui::vec2(80.0, 40.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    h.idle(1);
+    assert!((h.app.view.pan.x - pan_before.x - 80.0).abs() < 0.01);
+    assert!((h.app.view.pan.y - pan_before.y - 40.0).abs() < 0.01);
+    assert_eq!(h.node("Solicitar compra").x, start.x);
+    assert_eq!(h.node("Solicitar compra").y, start.y);
+
+    // Editing shortcuts are ignored; view shortcuts still work.
+    let theme = h.app.theme;
+    let docs = h.app.docs.len();
+    h.key(Key::A, Modifiers::COMMAND);
+    h.key(Key::D, Modifiers::COMMAND);
+    h.key(Key::Delete, Modifiers::NONE);
+    h.key(Key::F2, Modifiers::NONE);
+    h.key(Key::V, Modifiers::NONE);
+    h.key(Key::C, Modifiers::NONE);
+    h.key(Key::N, Modifiers::COMMAND);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.key(
+        Key::L,
+        Modifiers {
+            command: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert!(h.app.selection.is_empty());
+    assert_eq!(h.app.tool, Tool::Select);
+    assert_eq!(h.app.docs.len(), docs);
+    assert_eq!(h.app.theme, theme);
+    assert!(h.app.quick_next.is_none());
+    assert!(!h.app.docs[h.app.active].dirty);
+    assert_eq!(h.diagram_snapshot(), before);
+    assert_eq!(h.app.docs[h.app.active].undo.len(), undo_before);
+
+    let fitted_zoom = h.app.view.zoom;
+    h.key(Key::Equals, Modifiers::COMMAND);
+    assert!(h.app.view.zoom > fitted_zoom + 0.01);
+    h.key(Key::Num0, Modifiers::COMMAND);
+    assert!((h.app.view.zoom - fitted_zoom).abs() < 0.001);
+    h.key(Key::Minus, Modifiers::COMMAND);
+    assert!(h.app.view.zoom < fitted_zoom - 0.01);
+    h.key(Key::Num0, Modifiers::COMMAND);
+
+    // Leave with ESC; the editor comes back with the same diagram and history.
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(!h.app.presenting);
+    assert!(!h.app.presentation.hint_active());
+    h.idle(2);
+    assert!((h.app.canvas_rect.width() - editor_canvas.width()).abs() < 1.0);
+    assert_eq!(h.diagram_snapshot(), before);
+    assert!(!h.app.docs[h.app.active].dirty);
+    assert_eq!(h.app.docs[h.app.active].undo.len(), undo_before);
+
+    // The warning expires, but entering again through the toolbar always shows it.
+    h.app.presentation.hint_started = Some(std::time::Instant::now() - Duration::from_secs(30));
+    assert!(!h.app.presentation.hint_active());
+    let present_button = h.app.present_button_rect;
+    assert!(
+        present_button.is_positive(),
+        "the toolbar exposes the presentation entry"
+    );
+    h.click_at(present_button.center());
+    h.idle(2);
+    assert!(h.app.presenting);
+    assert!(h.app.presentation.hint_active());
+
+    // Reaching the top edge reveals the exit control; clicking it returns to the editor.
+    h.move_to(egui::pos2(750.0, 1.0));
+    h.idle(20);
+    assert!(h.app.presentation.top_open);
+    let exit_rect = h.app.presentation.exit_button;
+    assert!(exit_rect.is_positive());
+    assert!(h.app.presentation.top_bar.contains(exit_rect.center()));
+    h.click_at(exit_rect.center());
+    h.idle(2);
+    assert!(!h.app.presenting);
+    assert!((h.app.canvas_rect.width() - editor_canvas.width()).abs() < 1.0);
+}
+
+#[test]
+fn presentation_edge_bars_reveal_and_hide_dynamically() {
+    let mut h = Harness::new();
+    h.move_to(egui::pos2(750.0, 470.0));
+    h.key(Key::F5, Modifiers::NONE);
+    h.move_to(egui::pos2(750.0, 470.0));
+    h.idle(2);
+    assert!(!h.app.presentation.top_open);
+    assert!(!h.app.presentation.bottom_open);
+    assert_eq!(h.app.presentation.top_reveal, 0.0);
+    assert_eq!(h.app.presentation.top_bar, Rect::NOTHING);
+
+    // Pointer at the top edge starts the slide; staying there completes it.
+    h.move_to(egui::pos2(750.0, 2.0));
+    assert!(h.app.presentation.top_open);
+    let reveal_first = h.app.presentation.top_reveal;
+    assert!(reveal_first > 0.0 && reveal_first < 1.0);
+    h.idle(2);
+    assert!(h.app.presentation.top_reveal > reveal_first);
+    h.idle(20);
+    assert_eq!(h.app.presentation.top_reveal, 1.0);
+    assert!(h.app.presentation.top_bar.is_positive());
+    assert!(h.app.presentation.exit_button.is_positive());
+    assert!(!h.app.presentation.bottom_open);
+
+    // Moving away hides the bar again; closed bars expose no clickable rectangles.
+    h.move_to(egui::pos2(750.0, 470.0));
+    assert!(!h.app.presentation.top_open);
+    h.idle(20);
+    assert_eq!(h.app.presentation.top_reveal, 0.0);
+    assert_eq!(h.app.presentation.top_bar, Rect::NOTHING);
+    assert_eq!(h.app.presentation.exit_button, Rect::NOTHING);
+
+    // The bottom edge reveals the view bar, whose Fit control works without editing.
+    h.move_to(egui::pos2(750.0, 939.0));
+    h.idle(20);
+    assert!(h.app.presentation.bottom_open);
+    assert_eq!(h.app.presentation.bottom_reveal, 1.0);
+    assert!(h.app.presentation.bottom_bar.is_positive());
+    assert!(h.app.presentation.fit_button.is_positive());
+    assert!(h
+        .app
+        .presentation
+        .bottom_bar
+        .contains(h.app.presentation.fit_button.center()));
+    let fitted_zoom = h.app.view.zoom;
+    h.app.zoom_by(1.5);
+    h.idle(1);
+    let fit_button = h.app.presentation.fit_button;
+    h.click_at(fit_button.center());
+    h.idle(1);
+    assert!((h.app.view.zoom - fitted_zoom).abs() < 0.001);
+    assert!(
+        h.app.presenting,
+        "view controls never leave presentation mode"
+    );
+
+    h.move_to(egui::pos2(750.0, 470.0));
+    h.idle(20);
+    assert!(!h.app.presentation.bottom_open);
+    assert_eq!(h.app.presentation.bottom_bar, Rect::NOTHING);
+    assert_eq!(h.app.presentation.fit_button, Rect::NOTHING);
+    // F5 is the documented toggle for entering and leaving the presentation.
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(!h.app.presenting);
+}
+
+#[test]
+fn presentation_blocks_editing_shortcuts_and_asks_before_losing_work() {
+    let mut h = Harness::new();
+    let start = h.node("Solicitar compra");
+    h.click_at(h.screen(start.center()));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert!(h.app.docs[h.app.active].dirty);
+    let edited = h.node("Solicitar compra");
+    assert_ne!(edited.x, start.x);
+    let snapshot = h.diagram_snapshot();
+    let undo_len = h.app.docs[h.app.active].undo.len();
+    assert!(undo_len > 0);
+
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(h.app.presenting);
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.key(Key::Y, Modifiers::COMMAND);
+    h.key(Key::N, Modifiers::COMMAND);
+    assert_eq!(h.app.docs.len(), 1);
+    assert_eq!(h.app.docs[h.app.active].undo.len(), undo_len);
+    assert_eq!(h.diagram_snapshot(), snapshot);
+    assert!(h.app.docs[h.app.active].dirty);
+
+    // Asking to close with unsaved work returns to the editor and shows the save prompt.
+    h.close_requested = true;
+    h.idle(1);
+    assert!(!h.app.presenting);
+    assert!(h.app.exit_prompt);
+    assert!(!h.app.allow_close);
+    assert_eq!(h.app.docs.len(), 1);
+    assert_eq!(h.diagram_snapshot(), snapshot);
+    assert!(h.app.docs[h.app.active].dirty);
+    assert_eq!(h.app.docs[h.app.active].undo.len(), undo_len);
+    h.app.exit_prompt = false;
+
+    // ESC leaves the presentation without reverting an edit made earlier in the editor.
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(h.app.presenting);
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(!h.app.presenting);
+    assert_eq!(h.diagram_snapshot(), snapshot);
+    assert!(h.app.docs[h.app.active].dirty);
+    assert_eq!(h.app.docs[h.app.active].undo.len(), undo_len);
+}
+
+#[test]
+fn entering_presentation_mid_drag_rolls_the_drag_back() {
+    let mut h = Harness::new();
+    let start = h.node("Solicitar compra");
+    let center = h.screen(start.center());
+    h.press(center, PointerButton::Primary, Modifiers::NONE);
+    h.move_to(center + egui::vec2(40.0, 20.0));
+    h.move_to(center + egui::vec2(80.0, 40.0));
+    assert_ne!(h.node("Solicitar compra").x, start.x);
+
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(h.app.presenting);
+    assert_eq!(h.node("Solicitar compra").x, start.x);
+    assert_eq!(h.node("Solicitar compra").y, start.y);
+    assert!(!h.app.docs[h.app.active].dirty);
+    assert!(h.app.docs[h.app.active].undo.is_empty());
+    h.release(
+        center + egui::vec2(80.0, 40.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    h.idle(2);
+    assert_eq!(h.node("Solicitar compra").x, start.x);
+    assert_eq!(h.node("Solicitar compra").y, start.y);
+    assert!(!h.app.docs[h.app.active].dirty);
 }
