@@ -51,7 +51,9 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Temas claro e escuro:** o botão **Tema claro** / **Tema escuro** fica sempre visível na
   barra superior (atalho **Ctrl+Shift+L**) e a escolha é guardada para a próxima abertura.
   O amarelo é o destaque das ações, seleções e ferramentas ativas nos dois temas; a
-  exportação de imagem continua limpa e com fundo claro.
+  exportação de imagem continua limpa e com fundo claro. No tema claro, os elementos do
+  fluxograma ganham preenchimento em um tom claro da cor da categoria, borda colorida e
+  brilho suave, com aparência de vidro ou plástico.
 - **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
   apresentação** ou **F5** esconde menus, painéis e barras de edição e mostra só o
   diagrama. Nada no quadro é clicável ou editável: arrastar move a tela e Ctrl+roda dá
@@ -120,7 +122,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 39 testes automáticos
+cargo test                     # roda os 40 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings

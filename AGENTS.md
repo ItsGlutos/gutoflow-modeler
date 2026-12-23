@@ -73,7 +73,7 @@ recuperação e histórico de versões.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 39 testes automáticos
+cargo test                             # 40 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -235,6 +235,12 @@ abas estão salvas.
   campo abre no escuro. A exportação PNG/JPG continua sempre limpa e clara
   (`light_export`), independentemente do tema da interface; não use `light_export` para
   decidir cores temáticas nem esconda alças/portas no tema claro interativo.
+  No tema claro, `draw_node` (em `canvas.rs`) aplica o corpo vítreo a eventos, atividades
+  e decisões sem `fill` personalizado: `light_glass_fill` mistura 24% da cor da categoria
+  sobre o branco, a borda usa a cor cheia e há brilho/sombra leves. Notas de texto,
+  conexões, painéis e o tema escuro ficam como estão; `light_glass_applies` impede que o
+  efeito sobrescreva um preenchimento escolhido pela pessoa. O teste de contraste garante
+  pelo menos 7:1 para o texto em todos os tipos de nó do tema claro.
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
@@ -357,7 +363,7 @@ abas estão salvas.
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
-- `src/tests.rs` (22 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (23 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
   layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
   exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
@@ -365,7 +371,8 @@ abas estão salvas.
   fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
   seta, Precisão desligada ocultando alertas e usando rota automática, ativação
   replanejando setas existentes com desfazer, exemplo embutido, abertura com Precisão já
-  ligada, ímã de alinhamento, troca/persistência de tema, o modo apresentação (somente
+  ligada, ímã de alinhamento, troca/persistência de tema, contraste dos preenchimentos
+  vítreos do tema claro, o modo apresentação (somente
   leitura, atalhos bloqueados, barras que entram/saem nas bordas, saída por ESC, aviso
   renovado, fechamento com trabalho não salvo e rollback de arraste interrompido) e o
   teste de carga. O `Harness`

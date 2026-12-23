@@ -293,6 +293,30 @@ pub fn kind_accent(kind: NodeKind, theme: Theme) -> Color32 {
     }
 }
 
+/// Mixes two opaque sRGB colours. `amount` is the weight of `over`
+/// (0.0 keeps `base`, 1.0 returns `over`).
+pub fn blend_rgb(over: Color32, base: Color32, amount: f32) -> Color32 {
+    let amount = amount.clamp(0.0, 1.0);
+    let mix = |a: u8, b: u8| (a as f32 * amount + b as f32 * (1.0 - amount)).round() as u8;
+    Color32::from_rgb(
+        mix(over.r(), base.r()),
+        mix(over.g(), base.g()),
+        mix(over.b(), base.b()),
+    )
+}
+
+/// Light-theme node body: a pale, opaque tint of the category border.
+/// Keeping it opaque makes the result deterministic over lanes and exports.
+pub fn light_glass_fill(accent: Color32) -> Color32 {
+    blend_rgb(accent, PALETTE_LIGHT.card, 0.24)
+}
+
+/// The light-theme glass body is the default presentation. An explicit fill
+/// chosen by the person is data and must stay untouched.
+pub fn light_glass_applies(theme: Theme, fill: Option<[u8; 3]>) -> bool {
+    theme == Theme::Light && fill.is_none()
+}
+
 pub fn apply_style(ctx: &egui::Context, theme: Theme) {
     ctx.data_mut(|data| data.insert_temp(theme_id(), theme));
     let t = theme.palette();

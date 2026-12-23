@@ -1568,3 +1568,73 @@ fn entering_presentation_mid_drag_rolls_the_drag_back() {
     assert_eq!(h.node("Solicitar compra").y, start.y);
     assert!(!h.app.docs[h.app.active].dirty);
 }
+
+fn luminance(color: egui::Color32) -> f32 {
+    let linear = |channel: u8| {
+        let value = channel as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+}
+
+fn contrast_ratio(first: egui::Color32, second: egui::Color32) -> f32 {
+    let a = luminance(first);
+    let b = luminance(second);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn light_glass_tints_every_node_kind_and_keeps_text_readable() {
+    let light = ui::Theme::Light.palette();
+    let mut fills = Vec::new();
+    for kind in NodeKind::ALL {
+        if kind == NodeKind::TextNote {
+            // Notes are free annotations, not flow nodes; their treatment stays unchanged.
+            continue;
+        }
+        let accent = ui::kind_accent(kind, ui::Theme::Light);
+        let fill = ui::light_glass_fill(accent);
+        assert_ne!(fill, light.card, "{kind:?} needs a visible tint");
+        let ratio = contrast_ratio(light.node_text, fill);
+        assert!(
+            ratio >= 7.0,
+            "{kind:?} text contrast {ratio:.2} is below 7:1 on its glass fill"
+        );
+        fills.push((kind, fill));
+    }
+
+    // Event, activity and gateway families remain distinguishable without the border.
+    let fill_for = |kind: NodeKind| {
+        fills
+            .iter()
+            .find(|(candidate, _)| *candidate == kind)
+            .map(|(_, fill)| *fill)
+            .unwrap()
+    };
+    assert_ne!(fill_for(NodeKind::StartEvent), fill_for(NodeKind::Task));
+    assert_ne!(
+        fill_for(NodeKind::Task),
+        fill_for(NodeKind::ExclusiveGateway)
+    );
+    assert_ne!(fill_for(NodeKind::Task), fill_for(NodeKind::ServiceTask));
+
+    // The glass body is light-theme-only and never overwrites a fill chosen by the person.
+    assert!(ui::light_glass_applies(ui::Theme::Light, None));
+    assert!(!ui::light_glass_applies(ui::Theme::Dark, None));
+    assert!(!ui::light_glass_applies(
+        ui::Theme::Light,
+        Some([35, 42, 54])
+    ));
+    assert_eq!(
+        ui::blend_rgb(
+            egui::Color32::from_rgb(10, 20, 30),
+            egui::Color32::from_rgb(250, 250, 250),
+            0.5
+        ),
+        egui::Color32::from_rgb(130, 135, 140)
+    );
+}
