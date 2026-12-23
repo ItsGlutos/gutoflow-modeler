@@ -68,9 +68,10 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   aos elementos próximos com guias tracejadas; a mesma régua posiciona os novos
   elementos criados pelo clique.
 - **Rotas persistentes e compatíveis:** trajetos ajustados e rotas de precisão são
-  gravados em `.gflow` e nos waypoints do BPMN 2.0 (DI), exportados em SVG/PNG e
-  reabrem iguais. Projetos e preferências antigos continuam abrindo; os novos campos
-  são opcionais e a preferência `precision` entra desligada por padrão.
+  gravados no projeto `.bpm` (e na exportação `.gflow`) e nos waypoints do BPMN 2.0
+  (DI), exportados em SVG/PNG/JPG/PDF e reabrem iguais. Projetos e preferências antigos
+  continuam abrindo; os novos campos são opcionais e a preferência `precision` entra
+  desligada por padrão.
 - **Licenças abertas de recurso educacional aberto (REA):** código sob MIT (`LICENSE`,
   campo `license` no `Cargo.toml` e linha SPDX nos arquivos de `src/` e `scripts/`),
   documentação sob CC BY 4.0 com o texto legal em português (`LICENSE-DOCS.md`) e avisos
@@ -83,6 +84,12 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- **Documentação e capturas oficiais:** `README.md`, `AGENTS.md`, `docs/ROADMAP.md` e
+  este changelog foram revisados para refletir o projeto nativo `.bpm`, as exportações
+  atuais, os temas, a Precisão e o modo apresentação. As três capturas de `docs/`
+  (tema escuro, tema claro e modo apresentação) foram refeitas a partir do aplicativo.
+- **Verificação automática:** `scripts\check.ps1` agora também gera e valida uma captura
+  do modo apresentação (`--screenshot-presentation`), além da captura normal.
 - **Elementos do fluxograma no tema claro:** eventos, atividades e decisões deixam o
   fundo branco e ganham corpo preenchido com um tom claro da própria cor da categoria,
   borda colorida mais firme e preenchimento chapado na íntegra — sem brilho, reflexo,

@@ -12,7 +12,8 @@ quebrar e quais são as armadilhas conhecidas.
 Editor de processos **BPMN 2.0** para desktop em **Rust + eframe/egui 0.31**, com
 interface em português, executável único, sem rede, com projeto nativo `.bpm`,
 exportação para `.gflow` / BPMN 2.0 / SVG / PNG / JPG / PDF / CSV, autosave,
-recuperação e histórico de versões.
+recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
+somente leitura.
 
 - Versão atual: **0.2.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
@@ -54,7 +55,7 @@ recuperação e histórico de versões.
 7. **Portão de qualidade:** antes de considerar qualquer mudança pronta, rode
    `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
    "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-   `cargo test` e uma captura real.
+   `cargo test` e duas capturas reais (`--screenshot` e `--screenshot-presentation`).
 8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
    leve (8 dependências diretas). Se adicionar, fixe a versão no `Cargo.toml`, rode os
    testes e explique no commit por que ela vale o peso.
@@ -91,7 +92,14 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
   (modo apresentação). Ao mudar algo visível, refaça-as e confira a olho. Para gerar as
   capturas com as preferências visuais oficiais sem tocar no `%APPDATA%` real, aponte
   `APPDATA` para uma pasta temporária com um `GutoFlowModeler\config.json` (sem BOM; o
-  PowerShell 5.1 grava BOM com `Set-Content -Encoding utf8`).
+  PowerShell 5.1 grava BOM com `Set-Content -Encoding utf8`). O tema escuro usa
+  `{"theme":"dark"}` e o claro, `{"theme":"light"}`; restaure `APPDATA` depois da captura.
+  O modo apresentação segue o tema configurado (a captura oficial usa o escuro, com as
+  barras recolhidas).
+- **Documentos que acompanham o código:** `README.md` (guia de quem usa), `CHANGELOG.md`
+  (seção "Não lançado"), este `AGENTS.md` e `docs/ROADMAP.md`. Ao mudar comportamento,
+  atalhos, formatos, contagem de testes ou telas, revise os documentos afetados.
+  `THIRD_PARTY_NOTICES.md` é gerado por `scripts\third-party.ps1` e não se edita à mão.
 
 ## 4. Mapa do código (`src/`)
 
@@ -104,11 +112,11 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`fit_presentation`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
-| `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar`, `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
+| `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar` (Apresentar, Selecionar, Conectar, Grade, Encaixar, Precisão, Modo turbo, zoom, Ajustar), `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
 | `presentation.rs` | Modo apresentação (quadro somente leitura e barras que entram/saem nas bordas) | `Presentation` (`top_reveal`, `top_bar`, `exit_button`, `fit_button`, `hint_active`), `Presentation::starting`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_chrome` |
-| `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
+| `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `blend_rgb`, `light_node_fill`, `light_node_tint_applies`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
 Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos → autosave →
@@ -245,12 +253,12 @@ abas estão salvas.
 - **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
-- **Ferramentas:** Selecionar (V), Conectar (C), Grade, Encaixar, **Precisão** (exatamente
-  entre Encaixar e Modo turbo), Modo turbo, zoom (− % +, Ajustar). `Precisão` ligada
-  replaneja setas em conflito e mostra os **!**; desligada oculta os alertas e usa rotas
-  automáticas nas setas novas. Ferramentas da paleta entram em modo "armado": clique no
-  quadro coloca o elemento. `Encaixar` controla a grade ao mover; a régua magnética de
-  alinhamento atua junto com o arraste.
+- **Ferramentas:** **Apresentar** (F5) e, em seguida, Selecionar (V), Conectar (C), Grade,
+  Encaixar, **Precisão** (exatamente entre Encaixar e Modo turbo), Modo turbo, zoom
+  (− % +, Ajustar). `Precisão` ligada replaneja setas em conflito e mostra os **!**;
+  desligada oculta os alertas e usa rotas automáticas nas setas novas. Ferramentas da
+  paleta entram em modo "armado": clique no quadro coloca o elemento. `Encaixar` controla
+  a grade ao mover; a régua magnética de alinhamento atua junto com o arraste.
 - **Quadro (`canvas.rs`):**
   - `View { pan, zoom }`; zoom entre 0.2 e 3.0; roda do mouse rola, Ctrl+roda dá zoom,
     botão do meio (ou Espaço + arrastar) move a tela.
@@ -260,13 +268,13 @@ abas estão salvas.
   - Arrastar elementos, seleção em área, setas para mover (Shift = mais rápido), F2 ou
     duplo clique para renomear no lugar, duplo clique no vazio abre a busca rápida de
     elementos, bolinhas de conexão criam setas, minimapa no canto inferior direito.
-  - Clique simples em qualquer elemento abre a janela **Criar a partir de** (`quick_next`)
-    com `routing::successor_kinds()` (11 tipos; nunca oferece um novo evento de início).
-    Escolher um tipo chama `App::create_successor`: usa `routing::best_aligned_placement`
-    (mesma linha de centro, dentro de uma raia quando couber, livre; com rota de precisão
-    somente se `precision` estiver ligada, senão rota automática) e cria elemento + seta
-    num único passo de desfazer. Arrastar em vez de clicar fecha a janela e inicia o
-    movimento normal.
+  - Clique simples em um elemento com a ferramenta Selecionar abre a janela **Criar a
+    partir de** (`quick_next`) com `routing::successor_kinds()` (11 tipos; nunca oferece
+    um novo evento de início). Escolher um tipo chama `App::create_successor`: usa
+    `routing::best_aligned_placement` (mesma linha de centro, dentro de uma raia quando
+    couber, livre; com rota de precisão somente se `precision` estiver ligada, senão rota
+    automática) e cria elemento + seta num único passo de desfazer. Arrastar em vez de
+    clicar fecha a janela e inicia o movimento normal.
   - Arrastar elementos até `palette_rect` ativa `palette_drop_active`: `overlays.rs` cobre
     a paleta com blur real (`backdrop.rs`, downsample 2× + box blur) ou véu fosco de
     reserva sem GL, e o cartão vermelho **"Solte aqui para deletar"**. Soltar ali remove os
@@ -365,20 +373,26 @@ abas estão salvas.
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
 - `src/tests.rs` (23 testes): `Harness` dirige o `App::frame` real, sem janela, com
-  `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para
-  layout inicial, busca rápida + desfazer/refazer, arrastar e setas, seleção em área e
-  exclusão, conectar/apagar conexões, renomear sem disparar atalhos, abas/duplicar/validação,
-  fechar com alterações não salvas, janela de criação + tile + alinhamento + seta + undo,
-  fechar com Esc, exclusão por arraste à paleta com estado de alvo, arraste de trecho da
-  seta, Precisão desligada ocultando alertas e usando rota automática, ativação
-  replanejando setas existentes com desfazer, exemplo embutido, abertura com Precisão já
-  ligada, ímã de alinhamento, troca/persistência de tema, contraste dos preenchimentos
-  chapados do tema claro, o modo apresentação (somente
-  leitura, atalhos bloqueados, barras que entram/saem nas bordas, saída por ESC, aviso
-  renovado, fechamento com trabalho não salvo e rollback de arraste interrompido) e o
-  teste de carga. O `Harness`
-  redireciona `APPDATA` para uma pasta temporária para que
-  cliques em preferências não alterem a configuração real de quem roda os testes.
+  `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
+  - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
+    exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
+    validação; fechar com alterações não salvas;
+  - janela de criação + tile + alinhamento + seta + undo; janela de criação perto da
+    borda direita, presa ao quadro e fechada com Esc; exclusão por arraste à paleta com
+    estado de alvo; arraste de trecho da seta;
+  - Precisão desligada ocultando alertas e usando rota automática; ativação replanejando
+    setas existentes com desfazer; exemplo embutido replanejado ao ligar a Precisão;
+    abertura com Precisão já ligada; ímã de alinhamento com guias;
+  - troca do tema pelo botão e por Ctrl+Shift+L, persistência após reiniciar e contraste
+    dos preenchimentos chapados do tema claro em todos os tipos de nó;
+  - modo apresentação: somente leitura, atalhos bloqueados, barras que entram/saem nas
+    bordas, saída por ESC, aviso renovado, fechamento com trabalho não salvo e rollback de
+    arraste interrompido;
+  - teste de carga (`large_diagram`).
+  O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
+  preferências não alterem a configuração real de quem roda os testes; ele não remove
+  essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
+  roteiro).
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
   mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.
@@ -430,8 +444,10 @@ abas estão salvas.
 - Crie uma branch por mudança (`feat/...`, `fix/...`, `docs/...`) e commits pequenos em
   Conventional Commits (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`, `refactor:`).
 - Rode `scripts\check.ps1` antes de cada commit. Atualize `CHANGELOG.md` (seção
-  "Não lançado") quando a mudança for visível para a pessoa e `docs/screenshot.png`
-  quando a tela mudar.
+  "Não lançado") quando a mudança for visível para a pessoa e as capturas oficiais
+  afetadas em `docs/` (`screenshot.png`, `screenshot-light.png` e/ou `presentation.png`)
+  quando a tela mudar. Revise `README.md`, `AGENTS.md` e `docs/ROADMAP.md` sempre que o
+  comportamento documentado mudar.
 - Nunca versione `target/` nem `shots/` (já estão no `.gitignore`).
 
 ## 11. Mapa da renomeação (Fluxo Modeler 0.1 → GutoFlow Modeler 0.2)
@@ -491,8 +507,11 @@ O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP
 - [ ] Comportamento novo tem teste (unitário em `io.rs`/`model.rs` ou de interface em `tests.rs`).
 - [ ] Nenhum texto em outra língua apareceu na interface; nenhuma menção à marca antiga fora
       da tabela de compatibilidade.
-- [ ] Se a tela mudou, `docs/screenshot.png` foi refeita e conferida a olho.
-- [ ] `CHANGELOG.md` atualizado e commit no padrão.
+- [ ] Se a tela mudou, as capturas oficiais afetadas em `docs/` (`screenshot.png`,
+      `screenshot-light.png`, `presentation.png`) foram refeitas e conferidas a olho.
+- [ ] `README.md`, `AGENTS.md`, `docs/ROADMAP.md` e `CHANGELOG.md` refletem a mudança
+      (incluindo contagem de testes, atalhos e formatos, quando aplicável).
+- [ ] Commit no padrão Conventional Commits (`docs:`, `feat:`, `fix:` etc.).
 - [ ] Se mudou dependências, `scripts\third-party.ps1` foi rodado e
       `THIRD_PARTY_NOTICES.md` está atualizado; nenhum arquivo de terceiros entrou sem
       licença compatível e registro de origem.

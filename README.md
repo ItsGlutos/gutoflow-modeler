@@ -8,7 +8,7 @@ documentação é livre sob CC BY 4.0. O código público fica em
 
 ![Tela do GutoFlow Modeler no tema escuro](docs/screenshot.png)
 
-![Tela do GutoFlow Modeler no tema claro](docs/screenshot-light.png)
+![Tela do GutoFlow Modeler no tema claro, com os elementos em preenchimento chapado](docs/screenshot-light.png)
 
 ![Modo apresentação: só o diagrama e o aviso de que ESC sai do modo](docs/presentation.png)
 
@@ -25,9 +25,10 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Edição direta no quadro:** arrastar, mover, selecionar em área, duplicar, renomear no
   lugar (F2 ou duplo clique), setas do teclado, encaixe na grade, alinhamento magnético
   com guias e exclusão — inclusive arrastando o elemento até a paleta.
-- **Criar a partir de qualquer elemento:** um clique abre uma janela com os próximos
-  tipos possíveis; a escolha cria o elemento já alinhado ao de origem, dentro de uma
-  raia quando couber, e ligado por uma seta automática.
+- **Criar a partir de qualquer elemento:** com a ferramenta **Selecionar**, um clique em um
+  elemento abre uma janela com os 11 tipos que podem ser criados como próximo passo; a
+  escolha cria o elemento já alinhado ao de origem, dentro de uma raia quando couber, e
+  ligado por uma seta. A criação inteira é um único passo de desfazer.
 - **Conexões ajustáveis:** arraste as bolinhas de conexão ou use **Conectar** para criar setas;
   selecione uma seta e arraste um trecho (ou a alça no meio dele) para mudar a
   trajetória, sempre com segmentos retos e ângulos de 90°. O rótulo (ex.: "Sim" / "Não")
@@ -38,39 +39,46 @@ documentação é livre sob CC BY 4.0. O código público fica em
   ao desligar, os **!** vermelhos somem e novas setas voltam à rota automática. O **!**
   aparece uma vez por seta dentro de um elemento ou por cruzamento perpendicular;
   sobreposições no mesmo eixo (horizontal × horizontal ou vertical × vertical) não são
-  sinalizadas.
+  sinalizadas. A Precisão entra desligada por padrão.
 - **Excluir pela paleta:** ao arrastar elementos do quadro para o menu lateral, ele fica
   desfocado e mostra o aviso vermelho **"Solte aqui para deletar"**; soltar ali exclui os
   elementos e suas conexões, com desfazer.
 - **Painel de propriedades** do processo, das raias, dos elementos e das conexões.
-- **Verificação automática** de boas práticas: evento de início e fim, elementos soltos,
-  decisões com duas saídas, conexões repetidas.
+- **Verificação automática** de boas práticas: evento de início e fim, elementos sem
+  entrada ou saída, início com entrada, fim com saída, decisões com menos de duas saídas,
+  elementos sem nome e conexões repetidas.
 - **Histórico de versões** por documento, com restauração.
 - **Minimapa**, barra de zoom, ajuste à tela e **Modo turbo** (desenho simplificado para
   diagramas muito grandes).
 - **Temas claro e escuro:** o botão **Tema claro** / **Tema escuro** fica sempre visível na
   barra superior (atalho **Ctrl+Shift+L**) e a escolha é guardada para a próxima abertura.
   O amarelo é o destaque das ações, seleções e ferramentas ativas nos dois temas; a
-  exportação de imagem continua limpa e com fundo claro. No tema claro, os elementos do
-  fluxograma ganham um preenchimento chapado em um tom claro da cor da categoria e borda
-  colorida, sem brilho nem sombra.
+  exportação de imagem continua limpa e com fundo claro. No tema claro, eventos,
+  atividades e decisões sem preenchimento personalizado recebem um preenchimento chapado
+  em um tom claro da própria cor da categoria e uma borda colorida mais firme, sem brilho,
+  gradiente nem sombra. Notas de texto, tema escuro e preenchimentos escolhidos pela pessoa
+  continuam como estavam.
 - **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
   apresentação** ou **F5** esconde menus, painéis e barras de edição e mostra só o
-  diagrama. Nada no quadro é clicável ou editável: arrastar move a tela e Ctrl+roda dá
-  zoom. As barras de sair, zoom e ajuste à tela ficam recolhidas e deslizam para dentro
-  quando o ponteiro encosta nas bordas de cima ou de baixo. O aviso de **ESC para sair**
-  aparece sempre que o modo é iniciado; ESC (ou F5) volta ao editor.
+  diagrama, ajustado à tela. Nada no quadro é editável: arrastar move a tela, a roda rola
+  e **Ctrl+roda** (ou **Ctrl+=/−** e **Ctrl+0**) controla o zoom. As barras de controle
+  ficam recolhidas fora da janela e deslizam para dentro quando o ponteiro encosta nos
+  8 px da borda correspondente: a de cima traz o título e **Sair da apresentação · ESC**;
+  a de baixo traz o zoom e **Ajustar à tela**. O aviso **"Modo apresentação · Pressione
+  ESC para sair"** aparece por 6 segundos sempre que o modo é iniciado; **ESC** (ou **F5**)
+  volta ao editor. Se houver alterações não salvas, fechar a janela durante a apresentação
+  pergunta antes, como no editor.
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
 
 ## Opções para salvar e exportar
 
 | Ação | O que grava | Onde fica |
 | --- | --- | --- |
-| **Salvar** (Ctrl+S) | Projeto nativo `.bpm` (JSON legível) | No arquivo aberto; na primeira vez pergunta onde salvar |
+| **Salvar** (Ctrl+S) | Projeto nativo `.bpm` (JSON legível) e uma versão no histórico | No arquivo aberto; na primeira vez pergunta onde salvar |
 | **Salvar como** (Ctrl+Shift+S) | Projeto novo em outro nome ou pasta | Onde a pessoa escolher |
-| **Salvar uma cópia** | Um projeto extra sem trocar o arquivo atual | Onde a pessoa escolher |
+| **Salvar uma cópia** | Um projeto `.bpm` extra sem trocar o arquivo atual | Onde a pessoa escolher |
 | **Guardar versão** | Cópia interna no histórico da aba (até 12 versões) | Dentro do programa, em "Histórico" |
-| **Autosave** | Cópia de recuperação a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
+| **Autosave** | Cópia de recuperação do diagrama ativo a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
 | **Exportar → Projeto GutoFlow** | Cópia editável em `.gflow` (JSON legível) | Onde a pessoa escolher |
 | **Exportar → BPMN 2.0** | `.bpmn` com diagrama (DI), abre em outras ferramentas BPMN | Onde a pessoa escolher |
 | **Exportar → SVG** | Imagem vetorial `.svg` | Onde a pessoa escolher |
@@ -88,21 +96,25 @@ Se o programa fechar sem salvar, a próxima abertura oferece recuperar o autosav
 (Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo, assim como os autosaves
 antigos (`autosave.gflow` e `autosave.fluxo`). Preferências antigas são migradas na
 primeira execução. A extensão `.bpm` é o formato próprio do GutoFlow Modeler (JSON
-legível), não o formato binário de outra ferramenta.
+legível), não o formato binário de outra ferramenta. Um arquivo `.gflow` ou `.fluxo`
+aberto continua no caminho antigo; ao salvar, o conteúdo novo é gravado no mesmo
+arquivo. Arquivos `.bpmn` importados abrem como uma aba ainda não salva, e o primeiro
+**Ctrl+S** pergunta o destino `.bpm`.
 
 ## Como usar
 
 1. Abra o programa: ele já vem com o diagrama de exemplo **Processo de Compras**.
-2. Para continuar o fluxo, clique em um elemento e escolha o próximo na janela **Criar a
-   partir de** — ele já entra alinhado e conectado. Também é possível arrastar um tipo da
-   paleta esquerda para o quadro (ou clicar nele e depois no quadro); duplo clique num
-   espaço vazio abre a busca rápida.
-3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na barra. Ative
-   **Precisão** para replanejar as setas que cruzam elementos ou outras setas em ângulo reto;
-   com ela desligada, novas setas usam a rota automática e nenhum alerta é exibido.
+2. Para continuar o fluxo, com a ferramenta **Selecionar** clique em um elemento e escolha
+   o próximo na janela **Criar a partir de** — ele já entra alinhado e conectado. Também
+   é possível arrastar um tipo da paleta esquerda para o quadro (ou clicar nele e depois
+   no quadro); duplo clique num espaço vazio abre a busca rápida.
+3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na
+   barra. Ative **Precisão** para replanejar as setas que cruzam elementos ou outras setas
+   em ângulo reto; com ela desligada, novas setas usam a rota automática e nenhum alerta é
+   exibido.
 4. Selecione uma seta e arraste um trecho para ajustar a trajetória. Os trechos continuam
-   retos, com ângulos de 90°. Para excluir, arraste os elementos até a paleta e solte no
-   aviso vermelho **"Solte aqui para deletar"**.
+   retos, com ângulos de 90°. Para excluir, use **Delete** (ou **Backspace**) ou arraste os
+   elementos até a paleta e solte no aviso vermelho **"Solte aqui para deletar"**.
 5. Edite nomes, descrições, raias e rótulos no painel da direita; confira pendências na aba
    **Verificar**. Com a **Precisão** ligada, os **!** vermelhos no quadro apontam cada seta
    que passa por um elemento ou cruza perpendicularmente outra seta.
@@ -131,13 +143,17 @@ cargo fmt --check
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # verificação completa
 ```
 
+O `check.ps1` roda formatação, Clippy, os 40 testes, o build e duas capturas reais
+(`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
+passa.
+
 Opções de linha de comando:
 
 | Opção | Para que serve |
 | --- | --- |
 | `--screenshot <arquivo.png>` | Abre a janela sem roubar o foco, desenha ~120 quadros, salva a captura e sai. |
-| `--screenshot-presentation <arquivo.png>` | Igual à anterior, já no modo apresentação, com o aviso de ESC visível. |
-| `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai (usado em testes). |
+| `--screenshot-presentation <arquivo.png>` | Igual à anterior, já no modo apresentação, com o aviso de ESC visível e as barras recolhidas. |
+| `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai. |
 | `--export-jpg <arquivo.jpg>` | Exporta só o diagrama de exemplo em JPEG, em fundo claro, e sai. |
 | `--export-pdf <arquivo.pdf>` | Exporta só o diagrama de exemplo em PDF vetorial de uma página e sai. |
 
@@ -151,7 +167,7 @@ Opções de linha de comando:
 | --- | --- |
 | Projetos | Onde a pessoa salvar (extensão `.bpm`) |
 | Cópia de segurança | `nome.bpm.bak`, ao lado do projeto |
-| Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` |
+| Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` (tema, grade, encaixe, Precisão, autosave e recentes) |
 | Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
 | Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
 
@@ -166,14 +182,19 @@ gutoflow-modeler/
 ├─ README.md                   este arquivo
 ├─ AGENTS.md                   guia de passagem para o próximo agente de código
 ├─ CHANGELOG.md                o que mudou em cada versão
-├─ docs/                       captura de tela oficial e roteiro de melhorias
-├─ scripts/check.ps1           verificação completa em um comando
-├─ scripts/third-party.ps1     refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
+├─ docs/
+│  ├─ screenshot.png           captura oficial no tema escuro
+│  ├─ screenshot-light.png     captura oficial no tema claro
+│  ├─ presentation.png         captura oficial do modo apresentação
+│  └─ ROADMAP.md               roteiro de melhorias
+├─ scripts/
+│  ├─ check.ps1                verificação completa em um comando
+│  └─ third-party.ps1          refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
 └─ src/
    ├─ main.rs                  janela, ícone, argumentos de linha de comando
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
-    ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
+   ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
    ├─ canvas.rs                quadro: zoom, desenho, seleção, arrastar, conectar, minimapa
    ├─ routing.rs               rotas ortogonais, Precisão, alinhamento e sobreposições
    ├─ backdrop.rs              blur real da paleta durante a exclusão por arraste
@@ -217,17 +238,20 @@ autor.
 
 **Origem do conteúdo:** o programa foi escrito do zero a partir do pedido da pessoa, sem
 abrir, copiar ou descompilar o Bizagi Modeler (clean room). Os ícones são desenhados por
-código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e a
-capturas em `docs/screenshot.png` e `docs/screenshot-light.png` são do próprio GutoFlow
-Modeler. As únicas obras de terceiros são as bibliotecas e fontes listadas em
-`THIRD_PARTY_NOTICES.md`. Ao adicionar
-um arquivo novo (imagem, som, fonte, texto), registre a origem e a licença dele.
+código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e as
+capturas em `docs/screenshot.png`, `docs/screenshot-light.png` e `docs/presentation.png`
+são do próprio GutoFlow Modeler. As únicas obras de terceiros são as bibliotecas e fontes
+listadas em `THIRD_PARTY_NOTICES.md`. Ao adicionar um arquivo novo (imagem, som, fonte,
+texto), registre a origem e a licença dele.
 
 Este texto é um resumo prático, não é parecer jurídico. Se o uso for institucional e
 exigir comprovação formal, um responsável jurídico pode conferir os arquivos de licença.
 
 ## Versão
 
-**0.2.0** — renomeado para GutoFlow Modeler, projetos nativos `.gflow` mantendo leitura dos
-`.fluxo` antigos, ambiente de desenvolvimento preparado para continuidade por agentes de
-código. Veja o [CHANGELOG.md](CHANGELOG.md).
+A versão declarada no `Cargo.toml` é **0.2.0**. Ela reúne a identidade GutoFlow Modeler,
+o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
+2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
+o autosave e o histórico de versões. As mudanças já incorporadas depois do lançamento
+inicial da 0.2.0 estão na seção **Não lançado** do [CHANGELOG.md](CHANGELOG.md); ainda não
+há release nem instalador publicados no GitHub.
