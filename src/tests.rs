@@ -580,6 +580,60 @@ fn tabs_duplicate_and_validation_panel() {
 }
 
 #[test]
+fn autosave_bundle_saves_every_dirty_tab_and_recovers_them() {
+    let mut h = Harness::new();
+    isolate_appdata();
+    io::clear_autosave();
+    h.app.docs[0].diagram.name = "Aba um".into();
+    h.app.docs[0].dirty = true;
+    let mut second = Diagram::new("Aba dois");
+    second.add_lane();
+    h.app.docs.push(crate::app::Doc::new(second, None));
+    h.app.docs[1].dirty = true;
+    h.app.active = 1;
+    h.app.autosave = true;
+    h.app.last_autosave = std::time::Instant::now() - Duration::from_secs(21);
+    h.idle(1);
+
+    let bundle_path = io::autosave_bundle_path();
+    assert!(bundle_path.exists(), "autosave bundle must be written");
+    let loaded = io::load_autosave().expect("autosave bundle loads");
+    assert_eq!(loaded.diagrams.len(), 2);
+    assert_eq!(loaded.diagrams[0].name, "Aba um");
+    assert_eq!(loaded.diagrams[1].name, "Aba dois");
+    assert_eq!(loaded.active, 1);
+    assert!(h.app.autosaved_label.is_some());
+
+    // Reopening offers all dirty tabs and restores each one as its own tab.
+    let ctx = egui::Context::default();
+    ui::apply_style(&ctx, ui::Theme::Dark);
+    let cfg = io::Config {
+        recent: Vec::new(),
+        autosave: false,
+        grid: true,
+        snap: true,
+        precision: false,
+        theme: ui::Theme::Dark,
+        check_updates: false,
+        last_update_check: 0,
+    };
+    let mut reopened = App::from_config(&ctx, cfg, None, None, true);
+    let rec = reopened.recovery.as_ref().expect("recovery is offered");
+    assert_eq!(rec.diagrams.len(), 2);
+    assert_eq!(rec.when, loaded.saved_at);
+    reopened.recover_pending();
+    assert!(reopened.recovery.is_none());
+    assert_eq!(reopened.docs.len(), 3);
+    assert_eq!(reopened.docs[1].diagram.name, "Aba um");
+    assert_eq!(reopened.docs[2].diagram.name, "Aba dois");
+    assert_eq!(reopened.active, 2);
+    assert!(reopened.docs[1].dirty && reopened.docs[2].dirty);
+    assert!(reopened.docs[1].path.is_none() && reopened.docs[2].path.is_none());
+    assert!(!bundle_path.exists(), "recovery consumes the autosave file");
+    io::clear_autosave();
+}
+
+#[test]
 fn closing_the_window_with_unsaved_work_asks_first() {
     let mut h = Harness::new();
     h.close_requested = true;

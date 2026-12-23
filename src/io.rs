@@ -1826,6 +1826,19 @@ pub fn legacy_appdata_dir() -> PathBuf {
     data_base().join("FluxoModeler")
 }
 
+/// Newest autosave format: a bundle with every dirty tab. Older versions of
+/// the app wrote single-tab files at the legacy paths below, which are still
+/// read as a fallback.
+pub const AUTOSAVE_FORMAT: &str = "gutoflow-autosave";
+pub const AUTOSAVE_VERSION: u32 = 1;
+pub const MAX_AUTOSAVE_TABS: usize = 256;
+
+pub fn autosave_bundle_path() -> PathBuf {
+    appdata_dir().join("autosave-tabs.bpm")
+}
+
+/// Single-tab autosave written by previous versions; consulted only for
+/// recovery when no multi-tab bundle exists.
 pub fn autosave_path() -> PathBuf {
     appdata_dir().join("autosave.bpm")
 }
@@ -1924,9 +1937,162 @@ pub fn save_config(cfg: &Config) {
     write_config_to(&config_path(), cfg);
 }
 
-/// Procura uma cópia de recuperação válida, primeiro na pasta atual e depois
-/// na pasta da versão anterior. Aceita os dois identificadores de formato.
-fn load_autosave_from(candidates: &[PathBuf]) -> Option<(PathBuf, Project)> {
+#[derive(Serialize)]
+struct AutosaveBundleRef<'a> {
+    format: &'a str,
+    version: u32,
+    saved_at: String,
+    active: usize,
+    tabs: Vec<AutosaveTabRef<'a>>,
+}
+
+#[derive(Serialize)]
+struct AutosaveTabRef<'a> {
+    diagram: &'a Diagram,
+}
+
+#[derive(Deserialize)]
+struct AutosaveTab {
+    diagram: Diagram,
+}
+
+struct LimitedTabs(Vec<AutosaveTab>);
+
+impl<'de> Deserialize<'de> for LimitedTabs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct TabsVisitor;
+        impl<'de> serde::de::Visitor<'de> for TabsVisitor {
+            type Value = LimitedTabs;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("uma lista de abas do autosave")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let mut tabs = Vec::new();
+                while let Some(tab) = seq.next_element::<AutosaveTab>()? {
+                    if tabs.len() >= MAX_AUTOSAVE_TABS {
+                        return Err(serde::de::Error::custom("abas demais no autosave"));
+                    }
+                    tabs.push(tab);
+                }
+                Ok(LimitedTabs(tabs))
+            }
+        }
+        deserializer.deserialize_seq(TabsVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+struct AutosaveBundle {
+    format: String,
+    version: u32,
+    #[serde(default)]
+    saved_at: String,
+    #[serde(default)]
+    active: usize,
+    tabs: LimitedTabs,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AutosaveCandidate {
+    Bundle(AutosaveBundle),
+    Legacy(Project),
+}
+
+/// Validated recovery data: either a multi-tab bundle or a single-tab legacy
+/// autosave, normalized to the same shape.
+#[derive(Clone)]
+pub struct AutosaveData {
+    pub path: PathBuf,
+    pub saved_at: String,
+    pub active: usize,
+    pub diagrams: Vec<Diagram>,
+}
+
+pub fn write_autosave_bundle(
+    path: &Path,
+    diagrams: &[&Diagram],
+    active: usize,
+) -> Result<(), String> {
+    if diagrams.is_empty() {
+        return Err("Não há abas para guardar no autosave.".to_string());
+    }
+    if diagrams.len() > MAX_AUTOSAVE_TABS {
+        return Err("Há abas demais para guardar no autosave.".to_string());
+    }
+    let bundle = AutosaveBundleRef {
+        format: AUTOSAVE_FORMAT,
+        version: AUTOSAVE_VERSION,
+        saved_at: now_label(),
+        active: active.min(diagrams.len() - 1),
+        tabs: diagrams
+            .iter()
+            .map(|diagram| AutosaveTabRef { diagram })
+            .collect(),
+    };
+    let text = serde_json::to_string(&bundle)
+        .map_err(|e| format!("Não foi possível preparar o autosave: {e}"))?;
+    if text.len() > MAX_PROJECT_BYTES {
+        return Err("O autosave ficou grande demais para guardar.".to_string());
+    }
+    write_atomic_no_backup(path, text.as_bytes())
+}
+
+pub fn save_autosave(diagrams: &[&Diagram], active: usize) -> Result<(), String> {
+    write_autosave_bundle(&autosave_bundle_path(), diagrams, active)
+}
+
+fn parse_autosave(text: &str, path: &Path) -> Option<AutosaveData> {
+    match serde_json::from_str::<AutosaveCandidate>(text).ok()? {
+        AutosaveCandidate::Bundle(bundle) => {
+            if bundle.format != AUTOSAVE_FORMAT || bundle.version != AUTOSAVE_VERSION {
+                return None;
+            }
+            if bundle.tabs.0.is_empty() || bundle.tabs.0.len() > MAX_AUTOSAVE_TABS {
+                return None;
+            }
+            let mut diagrams = Vec::with_capacity(bundle.tabs.0.len());
+            for mut tab in bundle.tabs.0 {
+                if validate_diagram(&mut tab.diagram).is_err() {
+                    return None;
+                }
+                diagrams.push(tab.diagram);
+            }
+            Some(AutosaveData {
+                path: path.to_path_buf(),
+                saved_at: bundle.saved_at,
+                active: bundle.active.min(diagrams.len() - 1),
+                diagrams,
+            })
+        }
+        AutosaveCandidate::Legacy(mut project) => {
+            if (project.format != PROJECT_FORMAT && project.format != LEGACY_PROJECT_FORMAT)
+                || project.version != PROJECT_VERSION
+                || validate_diagram(&mut project.diagram).is_err()
+            {
+                return None;
+            }
+            Some(AutosaveData {
+                path: path.to_path_buf(),
+                saved_at: project.saved_at,
+                active: 0,
+                diagrams: vec![project.diagram],
+            })
+        }
+    }
+}
+
+/// Procura uma cópia de recuperação válida, primeiro o pacote multiabas e
+/// depois os autosaves antigos da pasta atual e da versão anterior.
+fn load_autosave_from(candidates: &[PathBuf]) -> Option<AutosaveData> {
     for path in candidates {
         let Ok(bytes) = read_bytes_limited(
             path,
@@ -1938,30 +2104,26 @@ fn load_autosave_from(candidates: &[PathBuf]) -> Option<(PathBuf, Project)> {
         let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
-        let Ok(mut project) = serde_json::from_str::<Project>(&text) else {
-            continue;
-        };
-        if (project.format == PROJECT_FORMAT || project.format == LEGACY_PROJECT_FORMAT)
-            && project.version == PROJECT_VERSION
-            && validate_diagram(&mut project.diagram).is_ok()
-        {
-            return Some((path.clone(), project));
+        if let Some(data) = parse_autosave(&text, path) {
+            return Some(data);
         }
     }
     None
 }
 
-pub fn load_autosave() -> Option<(PathBuf, Project)> {
+pub fn load_autosave() -> Option<AutosaveData> {
     load_autosave_from(&[
+        autosave_bundle_path(),
         autosave_path(),
         previous_autosave_path(),
         legacy_autosave_path(),
     ])
 }
 
-/// Remove as cópias de recuperação (inclusive a da versão anterior) quando
+/// Remove as cópias de recuperação (inclusive as da versão anterior) quando
 /// todos os diagramas abertos já foram salvos.
 pub fn clear_autosave() {
+    let _ = fs::remove_file(autosave_bundle_path());
     let _ = fs::remove_file(autosave_path());
     let _ = fs::remove_file(previous_autosave_path());
     let _ = fs::remove_file(legacy_autosave_path());
@@ -2112,17 +2274,17 @@ mod tests {
         let gflow_auto = dir.join("autosave.gflow");
         let old_auto = dir.join("autosave.fluxo");
         fs::write(&old_auto, serde_json::to_string(&json).unwrap()).unwrap();
-        let (found, project) =
+        let loaded =
             load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
-        assert_eq!(found, old_auto);
-        assert_eq!(project.format, LEGACY_PROJECT_FORMAT);
-        assert_eq!(project.diagram.name, d.name);
+        assert_eq!(loaded.path, old_auto);
+        assert_eq!(loaded.diagrams.len(), 1);
+        assert_eq!(loaded.diagrams[0].name, d.name);
 
         // An autosave from 0.2 (.gflow) takes precedence over the 0.1 fallback.
         fs::write(&gflow_auto, serde_json::to_string(&json).unwrap()).unwrap();
-        let (found, _) =
+        let loaded =
             load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
-        assert_eq!(found, gflow_auto);
+        assert_eq!(loaded.path, gflow_auto);
 
         let newer = serde_json::json!({
             "format": PROJECT_FORMAT,
@@ -2131,16 +2293,15 @@ mod tests {
             "diagram": &d,
         });
         fs::write(&new_auto, serde_json::to_string(&newer).unwrap()).unwrap();
-        let (found, project) =
+        let loaded =
             load_autosave_from(&[new_auto.clone(), gflow_auto.clone(), old_auto.clone()]).unwrap();
-        assert_eq!(found, new_auto);
-        assert_eq!(project.format, PROJECT_FORMAT);
+        assert_eq!(loaded.path, new_auto);
+        assert_eq!(loaded.active, 0);
 
         // A corrupt autosave is skipped in favour of the next candidate.
         fs::write(&new_auto, "lixo").unwrap();
-        let (found, _) =
-            load_autosave_from(&[new_auto, gflow_auto.clone(), old_auto.clone()]).unwrap();
-        assert_eq!(found, gflow_auto);
+        let loaded = load_autosave_from(&[new_auto, gflow_auto.clone(), old_auto.clone()]).unwrap();
+        assert_eq!(loaded.path, gflow_auto);
 
         // Preferences saved by the previous version load with the same meaning.
         let cfg_path = dir.join("config.json");
@@ -2173,6 +2334,63 @@ mod tests {
         assert_eq!(read_config_file(&cfg_path).unwrap().theme, Theme::Light);
         fs::write(&cfg_path, "não é json").unwrap();
         assert!(read_config_file(&cfg_path).is_none());
+    }
+
+    #[test]
+    fn autosave_bundle_roundtrips_every_tab_and_legacy_still_loads() {
+        let dir = temp_dir("autosave-bundle");
+        let mut first = crate::model::sample();
+        first.name = "Aba A".into();
+        let mut second = crate::model::sample();
+        second.name = "Aba B".into();
+        let bundle = dir.join("autosave-tabs.bpm");
+        write_autosave_bundle(&bundle, &[&first, &second], 1).unwrap();
+        assert!(bundle.exists());
+        assert!(!dir.join("autosave-tabs.bpm.bak").exists());
+
+        let loaded = load_autosave_from(std::slice::from_ref(&bundle)).unwrap();
+        assert_eq!(loaded.path, bundle);
+        assert_eq!(loaded.active, 1);
+        assert!(!loaded.saved_at.is_empty());
+        assert_eq!(loaded.diagrams.len(), 2);
+        assert_eq!(loaded.diagrams[0].name, "Aba A");
+        assert_eq!(loaded.diagrams[1].name, "Aba B");
+
+        let mut value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&bundle).unwrap()).unwrap();
+
+        // The reader rejects a file with too many tabs during deserialization.
+        let mut oversized = value.clone();
+        let repeated = oversized["tabs"][0].clone();
+        let tabs = oversized["tabs"].as_array_mut().unwrap();
+        while tabs.len() <= MAX_AUTOSAVE_TABS {
+            tabs.push(repeated.clone());
+        }
+        let oversized_path = dir.join("oversized-tabs.bpm");
+        fs::write(&oversized_path, serde_json::to_string(&oversized).unwrap()).unwrap();
+        assert!(load_autosave_from(std::slice::from_ref(&oversized_path)).is_none());
+
+        // A bundle with invalid geometry is rejected instead of being recovered.
+        value["tabs"][0]["diagram"]["nodes"][0]["x"] = serde_json::json!(1.0e38_f64);
+        let bad = dir.join("bad-tabs.bpm");
+        fs::write(&bad, serde_json::to_string(&value).unwrap()).unwrap();
+        assert!(load_autosave_from(std::slice::from_ref(&bad)).is_none());
+
+        // The writer also enforces a maximum number of tabs.
+        let many: Vec<Diagram> = (0..=MAX_AUTOSAVE_TABS)
+            .map(|_| crate::model::sample())
+            .collect();
+        let refs: Vec<&Diagram> = many.iter().collect();
+        assert!(write_autosave_bundle(&dir.join("many-tabs.bpm"), &refs, 0).is_err());
+
+        // A single-tab project from an older version is still recovered as one tab.
+        let legacy = dir.join("autosave.bpm");
+        save_project(&legacy, &first).unwrap();
+        let loaded = load_autosave_from(&[dir.join("missing.bpm"), legacy.clone()]).unwrap();
+        assert_eq!(loaded.path, legacy);
+        assert_eq!(loaded.diagrams.len(), 1);
+        assert_eq!(loaded.diagrams[0].name, "Aba A");
+        assert_eq!(loaded.active, 0);
     }
 
     #[test]

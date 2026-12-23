@@ -28,9 +28,9 @@ Não foi encontrado caminho de execução remota sem autenticação. Foram encon
 corrigidos dois problemas de disponibilidade de severidade alta (um laço infinito na
 grade e amplificação de memória na importação do Bizagi), um vetor de injeção de fórmulas
 no CSV, fragilidades reais no atualizador e na cadeia de publicação, além de lacunas de
-validação e de manuseio de arquivos. Restam dois riscos residuais documentados: ausência
-de assinatura independente da atualização (F-10) e autosave de apenas uma aba (F-15), que
-não é uma fronteira de segurança.
+validação e de manuseio de arquivos. O risco residual documentado é a ausência de
+assinatura independente da atualização (F-10); o autosave multiabas (F-15) foi corrigido
+em seguida com pacote retrocompatível e teste headless.
 
 | ID | Severidade | Confiança | Título | Estado final |
 | --- | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ não é uma fronteira de segurança.
 | F-12 | Baixa | Alta (padrão) / condicional | `rundll32.exe` via PATH e validação fraca de URLs de release | **Corrigido** |
 | F-13 | Baixa | Alta | Nome do documento sem sanitização em Salvar cópia/Exportar | **Corrigido** |
 | F-14 | Baixa | Alta | IDs duplicados, `next_id` estourando, NaN/inf e caracteres inválidos em XML | **Corrigido** |
-| F-15 | Baixa | Alta | Autosave guarda só a aba ativa (perda de dados não adversarial) | **Residual documentado** |
+| F-15 | Baixa | Alta | Autosave guarda só a aba ativa (perda de dados não adversarial) | **Corrigido** |
 | F-16 | Info | Alta | Ferramentas de desenvolvimento e fixação de dependências | **Mitigado/documentado** |
 
 ## Achados e correções
@@ -113,7 +113,8 @@ importadores aceitavam milhares de elementos, IDs duplicados e referências inco
 
 **Correção:**
 - Limites de bytes (64 MiB projeto/autosave, 16 MiB BPMN/XML, 1 MiB config) e de
-  estrutura (2.000 nós, 3.000 fluxos, 500 raias, 512 waypoints, textos ≤ 200.000 bytes).
+  estrutura (2.000 nós, 3.000 fluxos, 500 raias, 512 waypoints, textos ≤ 200.000 bytes;
+  no autosave multiabas, no máximo 256 abas, verificado durante a desserialização).
 - `validate` conta entradas/saídas em `HashMap` uma vez por validação (`O(nós + fluxos)`).
 - Projetos exigem versão suportada, IDs únicos, geometria finita e `next_id` normalizado;
   BPMN usa `ParsingOptions` com limite de nós. O fallback `bizagi::import` só é tentado
@@ -335,18 +336,27 @@ fora do conjunto XML 1.0 por `U+FFFD`; estrutura de `.bpm` exige `version == 1`.
 `io.rs::xml_exports_replace_illegal_control_characters`,
 `io.rs::bpmn_import_rejects_dtd_and_sanitizes_non_finite_geometry`.
 
-### F-15 — Autosave guarda só a aba ativa (Baixa) — residual documentado
+### F-15 — Autosave guarda só a aba ativa (Baixa) — corrigido
 
-**Onde está:** `src/app.rs::autosave_tick`, `src/io.rs::load_autosave`.
+**Onde estava:** `src/app.rs::autosave_tick`, `src/io.rs::load_autosave`.
 
-**Descrição:** a cada 20 s só a aba ativa é serializada em `autosave.bpm`; abas sujas em
-segundo plano não entram no arquivo de recuperação. Em queda do processo, o trabalho das
-outras abas pode se perder. Não é explorável por atacante e não cruza fronteira de
+**Descrição:** a cada 20 s só a aba ativa era serializada em `autosave.bpm`; abas sujas em
+segundo plano não entravam no arquivo de recuperação. Em queda do processo, o trabalho das
+outras abas podia se perder. Não é explorável por atacante e não cruza fronteira de
 privilégio; é uma limitação de integridade/dados.
 
-**Recomendação:** gravar um pacote com todas as abas sujas (mantendo leitura de
-`autosave.bpm`/`autosave.gflow`/`autosave.fluxo` antigos) e recuperar cada uma como aba;
-adicionar teste headless com duas abas sujas. Fica registrado no `docs/ROADMAP.md`.
+**Correção:** `autosave_tick` coleta todas as abas `dirty` e grava o pacote
+`autosave-tabs.bpm` (`format: "gutoflow-autosave"`, `version: 1`), com a lista `tabs` e o
+índice `active`. A leitura valida cada diagrama por `validate_diagram`, limita o pacote a
+64 MiB e 256 abas, rejeita lista vazia/versão desconhecida e continua aceitando os
+autosaves antigos de aba única (`autosave.bpm`, `autosave.gflow`, `autosave.fluxo`) como
+fallback. Ao clicar em **Recuperar**, cada diagrama vira uma aba própria `dirty = true`,
+`path = None`, na mesma ordem, com a aba ativa preservada e aviso de quantas foram
+recuperadas.
+
+**Testes:** `io.rs::autosave_bundle_roundtrips_every_tab_and_legacy_still_loads` e
+`tests::autosave_bundle_saves_every_dirty_tab_and_recovers_them` (teste headless com duas
+abas sujas, gravando o pacote, reabrindo com recuperação ligada e conferindo as duas abas).
 
 ### F-16 — Ferramentas de desenvolvimento e fixação de dependências (Info) — mitigado
 
@@ -402,10 +412,10 @@ desenvolvimento; não foi removido para não quebrar a skill REA instalada no pr
 ## Recomendações de continuidade
 
 1. Implementar assinatura independente da atualização (chave offline + chave pública no
-   binário ou Authenticode verificado) e proteger tags/environments no GitHub.
+   binário ou Authenticode verificado) e proteger tags/environments no GitHub; a
+   assinatura digital fica para um próximo momento e continua sendo o risco residual F-10.
 2. Adicionar `cargo audit`/OSV e fuzzing de JSON/XML/ZIP em CI sem credenciais.
-3. Corrigir o autosave multiabas com formato retrocompatível e teste headless.
-4. Adicionar um teste de integração do updater com servidor HTTPS local isolado para
+3. Adicionar um teste de integração do updater com servidor HTTPS local isolado para
    validar `verify_final_url`, limites e rejeição de redirecionamentos.
-5. Revisar periodicamente os limites de importação e o custo de renderização conforme
+4. Revisar periodicamente os limites de importação e o custo de renderização conforme
    aparecerem fluxos reais maiores, sem relaxar a validação de finitude/IDs.

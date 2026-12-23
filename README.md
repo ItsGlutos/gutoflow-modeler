@@ -201,7 +201,7 @@ do Bizagi para o GutoFlow; ainda não há exportação de volta para o formato d
 | **Salvar como** (Ctrl+Shift+S) | Projeto novo em outro nome ou pasta | Onde a pessoa escolher |
 | **Salvar uma cópia** | Um projeto `.bpm` extra sem trocar o arquivo atual | Onde a pessoa escolher |
 | **Guardar versão** | Cópia interna no histórico da aba (até 12 versões) | Dentro do programa, em "Histórico" |
-| **Autosave** | Cópia de recuperação do diagrama ativo a cada 20 s (se houver alterações) | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
+| **Autosave** | Cópia de recuperação de todas as abas com alterações a cada 20 s, com o índice da aba ativa | `%APPDATA%\GutoFlowModeler\autosave-tabs.bpm` |
 | **Exportar → Projeto GutoFlow** | Cópia editável em `.gflow` (JSON legível) | Onde a pessoa escolher |
 | **Exportar → BPMN 2.0** | `.bpmn` com diagrama (DI), abre em outras ferramentas BPMN | Onde a pessoa escolher |
 | **Exportar → SVG** | Imagem vetorial `.svg` | Onde a pessoa escolher |
@@ -216,11 +216,12 @@ do Bizagi para o GutoFlow; ainda não há exportação de volta para o formato d
 Preferências e autosave também são gravados de forma atômica. O CSV neutraliza fórmulas
 (`=`, `+`, `-`, `@`) para que nomes vindos de arquivos externos não sejam executados pelo
 Excel/LibreOffice. Se o programa fechar sem salvar, a próxima abertura oferece recuperar
-o autosave.
+cada aba não salva como um diagrama próprio, na mesma ordem e com a aba ativa preservada.
 
 **Compatibilidade:** projetos `.gflow` da versão 0.2 e `.fluxo` da versão 0.1
 (Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo, assim como os autosaves
-antigos (`autosave.gflow` e `autosave.fluxo`). Preferências antigas são migradas na
+antigos de aba única (`autosave.bpm`, `autosave.gflow` e `autosave.fluxo`), usados como
+alternativa quando não há um pacote multiabas. Preferências antigas são migradas na
 primeira execução. A extensão `.bpm` é o formato próprio do GutoFlow Modeler (JSON
 legível), não o formato binário de outra ferramenta. Um arquivo `.gflow` ou `.fluxo`
 aberto continua no caminho antigo; ao salvar, o conteúdo novo é gravado no mesmo
@@ -232,15 +233,16 @@ salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 O GutoFlow trata todo documento aberto como não confiável. As principais proteções são:
 
 - **Limites de importação:** projeto/autosave até 64 MiB, BPMN/XML até 16 MiB, config
-  até 1 MiB, até 2.000 elementos, 3.000 conexões, 500 raias e 512 pontos por conexão;
-  geometria precisa ser finita e ficar dentro de ±1.000.000; IDs duplicados e versões
-  desconhecidas são rejeitados.
+  até 1 MiB, pacote de autosave com até 256 abas, até 2.000 elementos, 3.000 conexões,
+  500 raias e 512 pontos por conexão; geometria precisa ser finita e ficar dentro de
+  ±1.000.000; IDs duplicados e versões desconhecidas são rejeitados.
 - **XML sem DTD:** BPMN e Bizagi usam `roxmltree` com DTD desabilitado e limite de nós,
   sem XXE e sem extrair ZIP para o disco; a importação do Bizagi tem limites por entrada,
   por página e no total.
 - **Gravação atômica:** temporários exclusivos com nome aleatório (`create_new`), backup
   `.bak` sem seguir links e config/autosave atômicos; nomes sugeridos de cópia/exportação
-  são sanitizados.
+  são sanitizados. O autosave grava todas as abas sujas em `autosave-tabs.bpm` e mantém
+  leitura dos autosaves antigos como fallback.
 - **Exportações seguras:** SVG/BPMN escapam XML e substituem caracteres de controle
   inválidos; PDF escapa a sintaxe; CSV neutraliza fórmulas de planilha.
 - **Atualização endurecida:** HTTPS obrigatório sem downgrade, URL final só em hosts
@@ -291,7 +293,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test --locked            # roda os 72 testes automáticos
+cargo test --locked            # roda os 74 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --locked --all-targets -- -D warnings
@@ -302,7 +304,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 72 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 74 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
@@ -329,7 +331,7 @@ Opções de linha de comando:
 | Projetos | Onde a pessoa salvar (extensão `.bpm`) |
 | Cópia de segurança | `nome.bpm.bak`, ao lado do projeto |
 | Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` (tema, grade, encaixe, Precisão, autosave, recentes e atualizações) |
-| Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
+| Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave-tabs.bpm` (pacote de todas as abas sujas; os antigos `autosave.bpm`, `autosave.gflow` e `autosave.fluxo` continuam sendo lidos como fallback) |
 | Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
 | Instalador do GutoFlow (instalação por usuário) | `%LOCALAPPDATA%\Programs\GutoFlow Modeler` |
 | Instalador baixado pela atualização | `%TEMP%\GutoFlowModeler\updates\download-*` |

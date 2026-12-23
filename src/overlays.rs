@@ -272,11 +272,20 @@ impl App {
     }
 
     fn recovery_banner(&mut self, ctx: &Context) {
-        let t = palette(ctx);
-        let Some(rec) = self.recovery.clone() else {
+        let Some((when, count)) = self
+            .recovery
+            .as_ref()
+            .map(|rec| (rec.when.clone(), rec.diagrams.len()))
+        else {
             return;
         };
+        let t = palette(ctx);
         let mut action = 0;
+        let message = if count > 1 {
+            format!("Encontramos {count} trabalhos não salvos de {when}.")
+        } else {
+            format!("Encontramos um trabalho não salvo de {when}.")
+        };
         egui::Area::new(EguiId::new("recovery"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, [0.0, 62.0])
@@ -290,14 +299,7 @@ impl App {
                 }
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "Encontramos um trabalho não salvo de {}.",
-                                rec.when
-                            ))
-                            .size(12.5)
-                            .color(t.warning_text),
-                        );
+                        ui.label(RichText::new(message).size(12.5).color(t.warning_text));
                         if primary_button(ui, "Recuperar").clicked() {
                             action = 1;
                         }
@@ -308,25 +310,8 @@ impl App {
                 });
             });
         match action {
-            1 => {
-                let _ = std::fs::remove_file(&rec.path);
-                let mut doc = Doc::new(rec.diagram, None);
-                doc.dirty = true;
-                self.docs.push(doc);
-                self.active = self.docs.len() - 1;
-                if self.precision {
-                    self.docs[self.active].diagram.apply_precision_routes();
-                }
-                self.recovery = None;
-                self.needs_fit = true;
-                self.selection.clear();
-                self.selected_flow = None;
-                self.toast("Trabalho recuperado. Salve para guardar.", ToastKind::Ok);
-            }
-            2 => {
-                let _ = std::fs::remove_file(&rec.path);
-                self.recovery = None;
-            }
+            1 => self.recover_pending(),
+            2 => self.discard_pending(),
             _ => {}
         }
     }

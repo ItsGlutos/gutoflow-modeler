@@ -35,12 +35,19 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   fallback do Chocolatey.
 - **Dependências:** versões diretas fixadas com `=` nas versões do `Cargo.lock`,
   `scripts\check.ps1` com `--locked` e `overflow-checks` no perfil de release.
-- **Riscos residuais documentados:** instalador ainda sem assinatura digital
-  independente (Authenticode/assinatura destacada) e autosave ainda guarda só a aba
-  ativa; veja `SECURITY.md`.
+- **Risco residual documentado:** o instalador e a atualização ainda não têm assinatura
+  digital independente (Authenticode/assinatura destacada); a assinatura fica para um
+  próximo momento e está registrada em `SECURITY.md`.
 
 ### Alterado
 
+- **Autosave de todas as abas sujas:** a cada 20 s o GutoFlow grava
+  `%APPDATA%\GutoFlowModeler\autosave-tabs.bpm` com todas as abas com alterações e o
+  índice da aba ativa. Na reabertura após um fechamento inesperado, **Recuperar** abre
+  cada uma como um diagrama próprio, ainda não salvo, na mesma ordem. O formato aceita até
+  256 abas/64 MiB e mantém a leitura dos autosaves antigos de aba única (`autosave.bpm`,
+  `autosave.gflow` e `autosave.fluxo`) como fallback. Isso resolve o risco residual F-15
+  da auditoria.
 - **Criar a partir de um elemento arrastando até o ponto desejado:** a janela que abre
   ao clicar em um elemento não coloca mais o próximo elemento automaticamente. Escolha
   um tipo e arraste-o da janela até o quadro: um fantasma do elemento acompanha o

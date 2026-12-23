@@ -76,7 +76,8 @@ pub struct Toast {
 #[derive(Clone)]
 pub struct Recovery {
     pub path: PathBuf,
-    pub diagram: Diagram,
+    pub diagrams: Vec<Diagram>,
+    pub active: usize,
     pub when: String,
 }
 
@@ -375,12 +376,13 @@ impl App {
         }
 
         if !is_shot && allow_recovery {
-            // Checks the current data folder first, then the previous version's one.
-            if let Some((path, project)) = io::load_autosave() {
+            // Checks the multi-tab bundle first, then older single-tab paths.
+            if let Some(saved) = io::load_autosave() {
                 app.recovery = Some(Recovery {
-                    path,
-                    diagram: project.diagram,
-                    when: project.saved_at,
+                    path: saved.path,
+                    diagrams: saved.diagrams,
+                    active: saved.active,
+                    when: saved.saved_at,
                 });
             }
         }
@@ -1142,22 +1144,62 @@ impl App {
         if self.last_autosave.elapsed() < Duration::from_secs(20) {
             return;
         }
-        self.last_autosave = Instant::now();
-        let idx = self.active;
-        if !self.docs[idx].dirty {
+        let mut diagrams: Vec<&Diagram> = Vec::new();
+        let mut active = 0;
+        for (idx, doc) in self.docs.iter().enumerate() {
+            if doc.dirty {
+                if idx == self.active {
+                    active = diagrams.len();
+                }
+                diagrams.push(&doc.diagram);
+            }
+        }
+        if diagrams.is_empty() {
             return;
         }
-        let project = io::Project {
-            format: io::PROJECT_FORMAT.to_string(),
-            version: io::PROJECT_VERSION,
-            saved_at: io::now_label(),
-            diagram: self.docs[idx].diagram.clone(),
+        self.last_autosave = Instant::now();
+        if io::save_autosave(&diagrams, active).is_ok() {
+            self.autosaved_label = Some(io::now_short());
+        }
+    }
+
+    /// Opens every diagram from the pending recovery as its own dirty tab.
+    pub(crate) fn recover_pending(&mut self) {
+        let Some(rec) = self.recovery.take() else {
+            return;
         };
-        if let Ok(text) = serde_json::to_string(&project) {
-            let path = io::autosave_path();
-            if io::write_atomic_no_backup(&path, text.as_bytes()).is_ok() {
-                self.autosaved_label = Some(io::now_short());
+        let _ = std::fs::remove_file(&rec.path);
+        let count = rec.diagrams.len();
+        let first_new = self.docs.len();
+        for mut diagram in rec.diagrams {
+            if self.precision {
+                diagram.apply_precision_routes();
             }
+            let mut doc = Doc::new(diagram, None);
+            doc.dirty = true;
+            self.docs.push(doc);
+        }
+        if count > 0 {
+            self.active = first_new + rec.active.min(count - 1);
+        }
+        self.needs_fit = true;
+        self.selection.clear();
+        self.selected_flow = None;
+        if self.precision {
+            self.overlaps = self.docs[self.active].diagram.overlaps();
+        }
+        let message = if count == 1 {
+            "Trabalho recuperado. Salve para guardar.".to_string()
+        } else {
+            format!("{count} trabalhos recuperados. Salve para guardar.")
+        };
+        self.toast(&message, ToastKind::Ok);
+    }
+
+    /// Discards the pending recovery without opening its diagrams.
+    pub(crate) fn discard_pending(&mut self) {
+        if let Some(rec) = self.recovery.take() {
+            let _ = std::fs::remove_file(&rec.path);
         }
     }
 

@@ -52,8 +52,8 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 6. **Compatibilidade de arquivos:** o projeto nativo novo usa `.bpm`, mas tudo o que as
    versões 0.2 (`.gflow`) e 0.1 (`.fluxo`, formato `fluxo-modeler`,
    `%APPDATA%\FluxoModeler\`) gravavam tem de continuar abrindo, inclusive autosaves
-   (`autosave.gflow`, `autosave.fluxo`). Não renomeie nem apague os caminhos "legacy" em
-   `io.rs`.
+   (`autosave.bpm`, `autosave.gflow`, `autosave.fluxo`). Não renomeie nem apague os
+   caminhos "legacy" em `io.rs`; o pacote multiabas novo usa `autosave-tabs.bpm`.
 7. **Portão de qualidade:** antes de considerar qualquer mudança pronta, rode
    `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
    "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
@@ -81,7 +81,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 72 testes automáticos
+cargo test                             # 74 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -122,10 +122,10 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | Arquivo | Responsabilidade | Pontos de entrada importantes |
 | --- | --- | --- |
 | `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `positional_file` (caminho do `.bpm` vindo do duplo clique), `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
-| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
+| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `recover_pending`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram` (`lane_width` opcional e `lane_width()`), `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
-| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, limites `MAX_*`, `write_atomic`/`write_atomic_no_backup`, `read_bytes_limited`, `validate_diagram`, `csv_cell`, `save_project`, `load_project`, `SourceKind`, `open_any_kind`, `open_any` (só testes), `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, limites `MAX_*`, `write_atomic`/`write_atomic_no_backup`, `read_bytes_limited`, `validate_diagram`, `csv_cell`, `save_project`, `load_project`, `SourceKind`, `open_any_kind`, `open_any` (só testes), `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `autosave_bundle_path`, `write_autosave_bundle`, `save_autosave`, `load_autosave`, `clear_autosave` |
 | `bizagi.rs` | Leitura de `.bpm` do Bizagi Modeler (ZIP com páginas XPDL 2.2) | `import(path)`, `import_bytes` (testes), `parse_page`, `activity_kind`, `html_to_text` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`fit_presentation`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
@@ -285,7 +285,8 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
 | --- | --- |
 | `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
 | `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision`, `theme`, `check_updates`, `last_update_check` |
-| `autosave_path()` | `...\GutoFlowModeler\autosave.bpm` — gravado a cada 20 s se houver alterações |
+| `autosave_bundle_path()` | `...\GutoFlowModeler\autosave-tabs.bpm` — pacote `gutoflow-autosave` v1 gravado a cada 20 s com todas as abas sujas (até 256 abas/64 MiB) e o índice da aba ativa |
+| `autosave_path()` | `...\GutoFlowModeler\autosave.bpm` — autosave de aba única das versões anteriores, só recuperação |
 | `previous_autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — autosave da versão 0.2, só recuperação |
 | `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
 | `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
@@ -293,9 +294,15 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
 | `%LOCALAPPDATA%\Programs\GutoFlow Modeler` | pasta padrão do instalador por usuário (`PrivilegesRequired=lowest`) |
 | `%TEMP%\GutoFlowModeler\updates` | instalador baixado pelo atualizador; `.part` enquanto baixa |
 
-`load_autosave()` procura nesta ordem: `autosave.bpm`, `autosave.gflow`, `autosave.fluxo`;
-aceita os dois identificadores de formato. `clear_autosave()` apaga os três quando todas as
-abas estão salvas.
+`load_autosave()` procura nesta ordem: `autosave-tabs.bpm` (pacote `gutoflow-autosave`,
+`tabs` com os diagramas e `active`), `autosave.bpm`, `autosave.gflow`, `autosave.fluxo`;
+os três últimos são projetos de aba única e continuam aceitos. O pacote é validado aba a
+aba por `validate_diagram` e rejeita mais de 256 abas, lista vazia, versão desconhecida ou
+mais de 64 MiB; um candidato inválido é ignorado em favor do próximo. Uma recuperação abre
+cada diagrama como uma aba própria `dirty = true`, `path = None`, e seleciona `active`
+quando o usuário clica em **Recuperar**. `clear_autosave()` apaga os quatro caminhos
+quando todas as abas estão salvas; `save_autosave()` recusa mais de 256 abas ou JSON
+acima de 64 MiB sem sobrescrever o pacote anterior.
 
 ## 6. Interface e comportamento
 
@@ -537,7 +544,7 @@ abas estão salvas.
 
 ## 8. Testes
 
-- `src/io.rs::tests` (12 testes): ida e volta do projeto `.bpm` (incluindo `.bak`,
+- `src/io.rs::tests` (13 testes): ida e volta do projeto `.bpm` (incluindo `.bak`,
   rotas ajustadas e fallback por conteúdo) e exportação `.gflow` reabrindo, rotas
   personalizadas via `.bpm` e DI do BPMN, compatibilidade com
   `.gflow`/`.fluxo`/config/autosave antigos e rejeição de formatos desconhecidos,
@@ -545,7 +552,9 @@ abas estão salvas.
   PDF com objetos/offsets válidos, validação de regras, limites/validação de documentos
   hostis (geometria não finita, 1e38, IDs duplicados, excesso de nós/waypoints, config
   grande, versão futura), neutralização de fórmulas no CSV, DTD/geometria não finita no
-  BPMN, caracteres inválidos em XML e escrita atômica de config sem `.bak`/`.tmp`.
+  BPMN, caracteres inválidos em XML, escrita atômica de config sem `.bak`/`.tmp` e pacote
+  de autosave multiabas com roundtrip, limite de abas, geometria inválida e fallback para
+  autosave legado de aba única.
 - `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
@@ -576,11 +585,12 @@ abas estão salvas.
   finitos sem laço infinito e `View` que rejeita geometria não finita.
 - `src/app.rs::tests` (1 teste): `safe_file_stem` contra separadores, caracteres
   reservados/controle, nomes de dispositivo, vazio e tamanho excessivo.
-- `src/tests.rs` (25 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (26 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
     exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
-    validação; fechar com alterações não salvas;
+    validação; fechar com alterações não salvas; autosave de duas abas sujas gravando o
+    pacote com a aba ativa e recuperando cada uma como aba separada;
   - janela de criação + arraste do tipo até o quadro + soltar no ponto + desfazer;
     janela de criação perto da borda direita, presa ao quadro e fechada com Esc;
     exclusão por arraste à paleta com estado de alvo; arraste de trecho da seta;
@@ -599,7 +609,7 @@ abas estão salvas.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **72 testes** (12 de `io.rs`, 10 de `routing.rs`, 25 de `tests.rs`,
+  roteiro). Total: **74 testes** (13 de `io.rs`, 10 de `routing.rs`, 26 de `tests.rs`,
   16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de
   `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
   `check_updates: false` e `last_update_check: 0`.

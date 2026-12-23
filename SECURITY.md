@@ -63,9 +63,10 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
 
 ### 1. Leitura e importação de documentos
 
-- **Limites de bytes antes de alocar:** projeto nativo e autosave até 64 MiB; BPMN/XML
-  até 16 MiB; configuração até 1 MiB. A leitura usa `Read::take(limite + 1)` em vez de
-  confiar apenas no tamanho do arquivo.
+- **Limites de bytes antes de alocar:** projeto nativo e autosave até 64 MiB (o pacote
+  multiabas também aceita no máximo 256 abas); BPMN/XML até 16 MiB; configuração até
+  1 MiB. A leitura usa `Read::take(limite + 1)` em vez de confiar apenas no tamanho do
+  arquivo.
 - **Limites de estrutura:** no máximo 2.000 elementos, 3.000 conexões, 500 raias e 512
   pontos por conexão. Cada texto é limitado a 200.000 bytes. Coordenadas e dimensões
   precisam ser finitas e ficam dentro de ±1.000.000; largura de raia é limitada entre
@@ -105,7 +106,11 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
   `create_new` e nome aleatório no mesmo diretório; depois é renomeado sobre o destino.
   O backup `nome.ext.bak` também é copiado para um temporário exclusivo e renomeado, em
   vez de seguir um link pré-existente.
-- **Config e autosave:** usam escrita atômica sem rotação de `.bak`.
+- **Config e autosave:** usam escrita atômica sem rotação de `.bak`. O autosave grava
+  todas as abas sujas em `autosave-tabs.bpm` (formato `gutoflow-autosave` v1), valida
+  cada diagrama na leitura, limita o pacote a 256 abas/64 MiB e mantém os autosaves
+  antigos de aba única (`autosave.bpm`, `autosave.gflow`, `autosave.fluxo`) como
+  fallback; uma recuperação abre cada aba separadamente, sem associar caminho de arquivo.
 - **Diretório de dados:** `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share` /
   `USERPROFILE`); se nenhuma variável existir, usa a pasta temporária do sistema, nunca o
   diretório de trabalho atual.
@@ -161,11 +166,11 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
 
 - `scripts\check.ps1` executa `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
   `cargo test --locked`, `cargo build --locked` e as duas capturas reais do aplicativo.
-- A suíte tem **72 testes** (12 de `io.rs`, 10 de `routing.rs`, 25 de `tests.rs`, 16 de
+- A suíte tem **74 testes** (13 de `io.rs`, 10 de `routing.rs`, 26 de `tests.rs`, 16 de
   `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de `app.rs`).
   Entre eles estão regressões de fórmulas em CSV, DTD/geometria não finita, limites de
-  projeto/config, diretório de download exclusivo, reverificação do instalador, nomes
-  reservados e laço de grade limitado.
+  projeto/config, autosave multiabas e fallback legado, diretório de download exclusivo,
+  reverificação do instalador, nomes reservados e laço de grade limitado.
 - Antes de cada release, rode também `scripts\build-installer.ps1` e confira o
   `SHA256SUMS.txt` gerado.
 
@@ -192,7 +197,7 @@ sem autenticação foi encontrado. Os achados e o estado final estão detalhados
 | F-12 | Baixa | `rundll32.exe` via PATH e validação fraca de URL | Corrigido |
 | F-13 | Baixa | Nome do documento sem sanitização em cópia/exportação | Corrigido |
 | F-14 | Baixa | Validação ausente de IDs/números e controles em XML | Corrigido |
-| F-15 | Baixa | Autosave guarda só a aba ativa | Residual documentado |
+| F-15 | Baixa | Autosave guarda só a aba ativa | Corrigido |
 | F-16 | Info | Ferramentas de desenvolvimento e fixação de dependências | Mitigado/documentado |
 
 ## Riscos residuais e próximos passos
@@ -209,19 +214,16 @@ sem autenticação foi encontrado. Os achados e o estado final estão detalhados
 3. **ACL da pasta temporária (F-05):** o download agora usa pasta exclusiva e reverifica
    o hash, mas a garantia de que `%TEMP%` não é compartilhado ou redirecionado depende da
    configuração do Windows. Não há pasta de atualização permanente em `%PROGRAMDATA%`.
-4. **Autosave de várias abas (F-15):** o autosave guarda apenas a aba ativa. Isso é perda
-   de dados em queda, não uma falha de segurança explorável; o próximo passo é gravar um
-   pacote de todas as abas sujas mantendo leitura dos autosaves antigos.
-5. **Verificação dinâmica e dependências:** os testes não acessam a rede e não há
+4. **Verificação dinâmica e dependências:** os testes não acessam a rede e não há
    `cargo audit`/fuzzing no CI. Rode `cargo audit` (ou OSV) em ambiente com rede e
    adicione fuzzing dos parsers JSON/XML/ZIP em um job separado, sem credenciais.
-6. **Ferramentas de desenvolvimento:** o MCP opcional `rea` em `opencode.json` executa
+5. **Ferramentas de desenvolvimento:** o MCP opcional `rea` em `opencode.json` executa
    `npx -y rea-agents@6.7.0` quando o projeto é aberto no OpenCode; ele não é incluído no
    executável e não roda em produção. Em máquinas de desenvolvimento de alto risco,
    remova a entrada ou restrinja a instalação de pacotes npm.
-7. **Inno Setup no CI:** a versão foi fixada em 6.7.1, mas a instalação de fallback usa o
+6. **Inno Setup no CI:** a versão foi fixada em 6.7.1, mas a instalação de fallback usa o
    repositório comunitário do Chocolatey. Prefira um runner com Inno Setup pré-instalado
    ou um pacote interno verificado por hash quando o processo de release amadurecer.
-8. **Sem HWID/multiusuário/nuvem:** o aplicativo é local e de usuário único; não há
+7. **Sem HWID/multiusuário/nuvem:** o aplicativo é local e de usuário único; não há
    autenticação, criptografia de projetos em repouso nem isolamento entre contas. Se
    sincronização em nuvem for adicionada, refaça o modelo de ameaças antes.

@@ -14,7 +14,8 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Arquivos:** projeto nativo `.bpm` (JSON legível), leitura de `.gflow` e `.fluxo`
   antigos, importação de `.bpm` do Bizagi Modeler (XPDL 2.2 em ZIP, com raias largas),
   exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,
-  autosave e histórico de versões.
+  autosave de todas as abas sujas (com fallback para autosaves antigos) e histórico de
+  versões.
 - **Instalação e atualização:** versão 0.4.0, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
   Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
@@ -26,9 +27,10 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Segurança:** auditoria de 23/12/2026 concluída (veja `SECURITY.md` e
   `docs/SECURITY-AUDIT.md`): limites de importação e de XML/ZIP, validação de geometria e
   IDs, grade limitada, CSV sem fórmulas, escrita atômica com temporários exclusivos,
-  atualizador endurecido e workflow de release com privilégio mínimo. Riscos residuais:
-  assinatura digital da atualização e autosave multiabas.
-- **Qualidade:** 72 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+  autosave multiabas com leitura dos autosaves antigos, atualizador endurecido e workflow
+  de release com privilégio mínimo. Risco residual: assinatura digital do instalador e da
+  atualização (F-10), adiada para um próximo momento.
+- **Qualidade:** 74 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
@@ -56,14 +58,11 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 
 ## Candidatos de alto valor
 
-- **Assinatura de código:** comprar/obter um certificado de assinatura Authenticode e
-  configurar `SignTool` no `.iss` e no workflow, eliminando o aviso do SmartScreen.
-  Idealmente também verificar a assinatura (ou uma assinatura destacada com chave
-  pública fixa) dentro do atualizador antes de executar o instalador. Enquanto não houver
-  assinatura, não prometer assinatura na interface.
-- **Autosave de todas as abas sujas:** hoje `autosave.bpm` guarda só a aba ativa; gravar
-  um pacote de todas as abas sujas mantendo a leitura dos autosaves antigos (`autosave.bpm`,
-  `autosave.gflow`, `autosave.fluxo`) e recuperar cada uma como aba.
+- **Assinatura de código (adiada para outro momento):** comprar/obter um certificado de
+  assinatura Authenticode e configurar `SignTool` no `.iss` e no workflow, eliminando o
+  aviso do SmartScreen. Idealmente também verificar a assinatura (ou uma assinatura
+  destacada com chave pública fixa) dentro do atualizador antes de executar o instalador.
+  Enquanto não houver assinatura, não prometer assinatura na interface.
 - **Fuzzing e auditoria de dependências:** adicionar `cargo audit`/OSV em CI com rede e
   fuzz targets locais para JSON, XML BPMN e ZIP/XPDL; testar o atualizador com servidor
   HTTPS local isolado (incluindo redirecionamentos e `verify_final_url`).
