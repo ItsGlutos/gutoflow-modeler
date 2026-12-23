@@ -6,9 +6,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 ## Estado atual (23/12/2026)
 
 - **Edição:** 12 tipos de elementos BPMN, raias, abas com desfazer/refazer, criação
-  encadeada a partir de um elemento, conexões com trajetos ajustáveis, Precisão com
-  replanejamento de setas, alinhamento magnético, exclusão arrastando para a paleta e
-  modo turbo.
+  encadeada a partir de um elemento arrastando o novo tipo até o ponto desejado,
+  conexões com trajetos ajustáveis, Precisão recalculando setas em tempo real durante o
+  arraste, alinhamento magnético, exclusão arrastando para a paleta e modo turbo.
 - **Visualização:** temas claro e escuro, com preenchimento chapado por categoria no tema
   claro, além do modo apresentação somente leitura com barras que aparecem nas bordas.
 - **Arquivos:** projeto nativo `.bpm` (JSON legível), leitura de `.gflow` e `.fluxo`
@@ -18,10 +18,17 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Instalação e atualização:** versão 0.4.0, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
   Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
-  download HTTPS, conferência SHA-256, instalação silenciosa e reabertura. Workflow
-  `.github/workflows/release.yml` publica instalador, checksums e notas a partir de tags
-  `vX.Y.Z`.
-- **Qualidade:** 57 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+  download HTTPS sem downgrade, URL final oficial, instalador exato da versão, checksum
+  SHA-256 reverificado antes de executar, pasta de download exclusiva, instalação
+  silenciosa e reabertura. Workflow `.github/workflows/release.yml` com permissões
+  mínimas por job, actions fixadas por SHA, tag via ambiente, publicação apenas em push
+  de tag `vX.Y.Z` e conferência de checksum antes de publicar.
+- **Segurança:** auditoria de 23/12/2026 concluída (veja `SECURITY.md` e
+  `docs/SECURITY-AUDIT.md`): limites de importação e de XML/ZIP, validação de geometria e
+  IDs, grade limitada, CSV sem fórmulas, escrita atômica com temporários exclusivos,
+  atualizador endurecido e workflow de release com privilégio mínimo. Riscos residuais:
+  assinatura digital da atualização e autosave multiabas.
+- **Qualidade:** 72 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
@@ -51,7 +58,15 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 
 - **Assinatura de código:** comprar/obter um certificado de assinatura Authenticode e
   configurar `SignTool` no `.iss` e no workflow, eliminando o aviso do SmartScreen.
-  Enquanto não houver certificado, não prometer assinatura na interface.
+  Idealmente também verificar a assinatura (ou uma assinatura destacada com chave
+  pública fixa) dentro do atualizador antes de executar o instalador. Enquanto não houver
+  assinatura, não prometer assinatura na interface.
+- **Autosave de todas as abas sujas:** hoje `autosave.bpm` guarda só a aba ativa; gravar
+  um pacote de todas as abas sujas mantendo a leitura dos autosaves antigos (`autosave.bpm`,
+  `autosave.gflow`, `autosave.fluxo`) e recuperar cada uma como aba.
+- **Fuzzing e auditoria de dependências:** adicionar `cargo audit`/OSV em CI com rede e
+  fuzz targets locais para JSON, XML BPMN e ZIP/XPDL; testar o atualizador com servidor
+  HTTPS local isolado (incluindo redirecionamentos e `verify_final_url`).
 - **Embutir o ícone no `.exe`:** hoje os atalhos e a associação usam
   `installer\gutoflow.ico`; o executável em si continua sem recurso de ícone.
 - **Mais associações:** oferecer `.gflow`, `.fluxo` e `.bpmn` como tarefas opcionais do

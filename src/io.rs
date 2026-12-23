@@ -7,8 +7,12 @@ use crate::ui::Theme;
 use eframe::egui;
 use eframe::egui::{pos2, Pos2};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Identificador do formato gravado pelo GutoFlow Modeler.
 pub const PROJECT_FORMAT: &str = "gutoflow-modeler";
@@ -22,6 +26,21 @@ pub const PROJECT_EXT: &str = "bpm";
 pub const GFLOW_EXT: &str = "gflow";
 /// Extensão usada pela versão anterior; arquivos com ela continuam abrindo.
 pub const LEGACY_PROJECT_EXT: &str = "fluxo";
+
+/// Byte and element limits applied to every untrusted document read from disk.
+/// They keep malformed or hostile files from exhausting memory or freezing the
+/// editor while still leaving ample room for real BPMN processes.
+pub const MAX_PROJECT_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;
+pub const MAX_BPMN_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_DIAGRAM_NODES: usize = 2_000;
+pub const MAX_DIAGRAM_FLOWS: usize = 3_000;
+pub const MAX_DIAGRAM_LANES: usize = 500;
+pub const MAX_FLOW_WAYPOINTS: usize = 512;
+pub(crate) const MAX_ABS_COORD: f32 = 1_000_000.0;
+const MAX_TEXT_BYTES: usize = 200_000;
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize, Deserialize)]
 pub struct Project {
@@ -40,33 +59,195 @@ pub fn now_short() -> String {
     chrono::Local::now().format("%H:%M").to_string()
 }
 
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn random_token() -> u64 {
+    use std::hash::{BuildHasher, Hash, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    std::process::id().hash(&mut hasher);
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+        .hash(&mut hasher);
+    TEMP_COUNTER
+        .fetch_add(1, Ordering::Relaxed)
+        .hash(&mut hasher);
+    hasher.finish()
+}
+
+fn temp_sibling(path: &Path, tag: &str) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "arquivo".to_string());
+    let token = random_token();
+    let temp_name = format!(".{name}.{}.{token:016x}.{tag}", std::process::id());
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(temp_name),
+        _ => PathBuf::from(temp_name),
+    }
+}
+
+fn write_temp(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    for _ in 0..16 {
+        let tmp = temp_sibling(path, "tmp");
+        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(mut file) => {
+                if let Err(error) = file.write_all(bytes).and_then(|_| file.flush()) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("Não foi possível gravar: {error}"));
+                }
+                return Ok(tmp);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("Não foi possível gravar: {error}")),
+        }
+    }
+    Err("Não foi possível criar um arquivo temporário seguro para gravar.".to_string())
+}
+
+fn backup_existing(path: &Path) {
+    let backup = path.with_extension(format!(
+        "{}bak",
+        path.extension()
+            .map(|e| format!("{}.", e.to_string_lossy()))
+            .unwrap_or_default()
+    ));
+    let tmp = temp_sibling(path, "bak.tmp");
+    // Copy into a fresh temporary file and rename it over the backup: a
+    // pre-created symlink at `name.ext.bak` is replaced, not followed.
+    if fs::copy(path, &tmp).is_ok() {
+        let _ = fs::rename(&tmp, &backup);
+    }
+    let _ = fs::remove_file(&tmp);
+}
+
+fn write_atomic_impl(path: &Path, bytes: &[u8], backup: bool) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
         }
     }
-    if path.exists() {
-        let backup = path.with_extension(format!(
-            "{}bak",
-            path.extension()
-                .map(|e| format!("{}.", e.to_string_lossy()))
-                .unwrap_or_default()
-        ));
-        let _ = fs::copy(path, backup);
+    if backup && path.exists() {
+        backup_existing(path);
     }
-    let tmp = path.with_extension(format!(
-        "{}tmp",
-        path.extension()
-            .map(|e| format!("{}.", e.to_string_lossy()))
-            .unwrap_or_default()
-    ));
-    fs::write(&tmp, bytes).map_err(|e| format!("Não foi possível gravar: {e}"))?;
+    let tmp = write_temp(path, bytes)?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("Não foi possível concluir a gravação: {e}")
     })
+}
+
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_impl(path, bytes, true)
+}
+
+/// Atomic write without rotating the previous file into `.bak`; used for
+/// preferences and autosave, which are disposable state rather than documents.
+pub(crate) fn write_atomic_no_backup(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_impl(path, bytes, false)
+}
+
+pub(crate) fn read_bytes_limited(
+    path: &Path,
+    limit: usize,
+    too_big: &str,
+) -> Result<Vec<u8>, String> {
+    let file = fs::File::open(path).map_err(|e| format!("Não foi possível abrir: {e}"))?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Não foi possível abrir: {e}"))?;
+    if bytes.len() > limit {
+        return Err(too_big.to_string());
+    }
+    Ok(bytes)
+}
+
+fn valid_coord(value: f32) -> bool {
+    value.is_finite() && value.abs() <= MAX_ABS_COORD
+}
+
+fn valid_size(value: f32) -> bool {
+    value.is_finite() && value > 0.0 && value <= MAX_ABS_COORD
+}
+
+fn check_text(value: &str, field: &str) -> Result<(), String> {
+    if value.len() > MAX_TEXT_BYTES {
+        return Err(format!("O texto de {field} é grande demais para abrir."));
+    }
+    Ok(())
+}
+
+/// Validates and normalizes diagrams coming from any file format. It rejects
+/// non-finite geometry, duplicate IDs and oversized graphs, and recomputes
+/// `next_id` so a tampered file cannot overflow the allocator.
+pub(crate) fn validate_diagram(d: &mut Diagram) -> Result<(), String> {
+    if d.nodes.len() > MAX_DIAGRAM_NODES {
+        return Err("O diagrama tem elementos demais para abrir.".to_string());
+    }
+    if d.flows.len() > MAX_DIAGRAM_FLOWS {
+        return Err("O diagrama tem conexões demais para abrir.".to_string());
+    }
+    if d.lanes.len() > MAX_DIAGRAM_LANES {
+        return Err("O diagrama tem raias demais para abrir.".to_string());
+    }
+    check_text(&d.name, "nome do processo")?;
+    check_text(&d.author, "autor")?;
+    check_text(&d.notes, "observações")?;
+
+    let mut ids = HashSet::new();
+    let mut max_id = 0u32;
+    for node in &d.nodes {
+        check_text(&node.name, "nome do elemento")?;
+        check_text(&node.desc, "descrição do elemento")?;
+        if !valid_coord(node.x)
+            || !valid_coord(node.y)
+            || !valid_size(node.w)
+            || !valid_size(node.h)
+        {
+            return Err("O diagrama contém posições ou tamanhos inválidos.".to_string());
+        }
+        if !ids.insert(node.id) {
+            return Err("O diagrama contém identificadores duplicados.".to_string());
+        }
+        max_id = max_id.max(node.id);
+    }
+    for lane in &d.lanes {
+        check_text(&lane.name, "nome da raia")?;
+        if !valid_coord(lane.y) || !valid_size(lane.h) {
+            return Err("O diagrama contém uma raia com geometria inválida.".to_string());
+        }
+        if !ids.insert(lane.id) {
+            return Err("O diagrama contém identificadores duplicados.".to_string());
+        }
+        max_id = max_id.max(lane.id);
+    }
+    for flow in &d.flows {
+        check_text(&flow.label, "rótulo da conexão")?;
+        if flow.waypoints.len() > MAX_FLOW_WAYPOINTS {
+            return Err("O diagrama contém uma conexão com pontos demais.".to_string());
+        }
+        for point in &flow.waypoints {
+            if !valid_coord(point.x) || !valid_coord(point.y) {
+                return Err("O diagrama contém pontos de conexão inválidos.".to_string());
+            }
+        }
+        if !ids.insert(flow.id) {
+            return Err("O diagrama contém identificadores duplicados.".to_string());
+        }
+        max_id = max_id.max(flow.id);
+    }
+    d.next_id = max_id
+        .checked_add(1)
+        .ok_or_else(|| "O diagrama contém identificadores inválidos.".to_string())?;
+    if let Some(width) = d.lane_width {
+        if !width.is_finite() {
+            return Err("A largura das raias é inválida.".to_string());
+        }
+        d.lane_width = Some(width.clamp(LANE_WIDTH, 100_000.0));
+    }
+    Ok(())
 }
 
 pub fn save_project(path: &Path, diagram: &Diagram) -> Result<(), String> {
@@ -82,12 +263,22 @@ pub fn save_project(path: &Path, diagram: &Diagram) -> Result<(), String> {
 }
 
 pub fn load_project(path: &Path) -> Result<Diagram, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("Não foi possível abrir: {e}"))?;
-    let project: Project =
+    let bytes = read_bytes_limited(
+        path,
+        MAX_PROJECT_BYTES,
+        "O arquivo de projeto é grande demais para abrir.",
+    )?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| "Arquivo de projeto inválido: o texto não está em UTF-8.".to_string())?;
+    let mut project: Project =
         serde_json::from_str(&text).map_err(|e| format!("Arquivo de projeto inválido: {e}"))?;
     if project.format != PROJECT_FORMAT && project.format != LEGACY_PROJECT_FORMAT {
         return Err("Este arquivo não é um projeto do GutoFlow Modeler.".to_string());
     }
+    if project.version != PROJECT_VERSION {
+        return Err("Este arquivo usa uma versão de projeto não suportada.".to_string());
+    }
+    validate_diagram(&mut project.diagram)?;
     Ok(project.diagram)
 }
 
@@ -129,8 +320,10 @@ pub fn open_any_kind(path: &Path) -> Result<(Diagram, SourceKind), String> {
             if let Ok(diagram) = import_bpmn(path) {
                 return Ok((diagram, SourceKind::Bpmn));
             }
-            if let Ok(diagram) = crate::bizagi::import(path) {
-                return Ok((diagram, SourceKind::Bizagi));
+            if has_zip_magic(path) {
+                if let Ok(diagram) = crate::bizagi::import(path) {
+                    return Ok((diagram, SourceKind::Bizagi));
+                }
             }
             Err(native_error)
         }
@@ -142,12 +335,29 @@ pub fn open_any(path: &Path) -> Result<Diagram, String> {
     open_any_kind(path).map(|(diagram, _)| diagram)
 }
 
+fn xml_char_ok(ch: char) -> bool {
+    matches!(ch, '\t' | '\n' | '\r')
+        || ('\u{20}'..='\u{D7FF}').contains(&ch)
+        || ('\u{E000}'..='\u{FFFD}').contains(&ch)
+        || ch >= '\u{10000}'
+}
+
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c if xml_char_ok(c) => out.push(c),
+            // XML 1.0 forbids most C0 controls and non-characters; replacing
+            // them keeps exported BPMN/SVG files well-formed.
+            _ => out.push('\u{FFFD}'),
+        }
+    }
+    out
 }
 
 fn num(v: f32) -> String {
@@ -328,9 +538,28 @@ pub fn export_bpmn(path: &Path, d: &Diagram) -> Result<(), String> {
     write_atomic(path, s.as_bytes())
 }
 
+fn parse_coord_attr(node: roxmltree::Node<'_, '_>, name: &str) -> Option<f32> {
+    node.attribute(name)?
+        .trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(-MAX_ABS_COORD, MAX_ABS_COORD))
+}
+
 pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("Não foi possível abrir: {e}"))?;
-    let doc = roxmltree::Document::parse(&text)
+    let bytes = read_bytes_limited(
+        path,
+        MAX_BPMN_BYTES,
+        "O arquivo BPMN é grande demais para importar.",
+    )?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| "O arquivo BPMN não está em UTF-8 válido.".to_string())?;
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: 200_000,
+    };
+    let doc = roxmltree::Document::parse_with_options(&text, options)
         .map_err(|e| format!("O arquivo BPMN não pôde ser lido: {e}"))?;
 
     let mut bounds: std::collections::HashMap<String, (f32, f32, f32, f32)> =
@@ -339,20 +568,17 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         .descendants()
         .filter(|n| n.tag_name().name() == "BPMNShape")
     {
+        if bounds.len() >= MAX_DIAGRAM_NODES + MAX_DIAGRAM_LANES {
+            return Err("O arquivo BPMN tem formas demais para importar.".to_string());
+        }
         let Some(el) = shape.attribute("bpmnElement") else {
             continue;
         };
         if let Some(b) = shape.children().find(|c| c.tag_name().name() == "Bounds") {
-            let x = b.attribute("x").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let y = b.attribute("y").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let w = b
-                .attribute("width")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0.0);
-            let h = b
-                .attribute("height")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0.0);
+            let x = parse_coord_attr(b, "x").unwrap_or(0.0);
+            let y = parse_coord_attr(b, "y").unwrap_or(0.0);
+            let w = parse_coord_attr(b, "width").unwrap_or(0.0);
+            let h = parse_coord_attr(b, "height").unwrap_or(0.0);
             bounds.insert(el.to_string(), (x, y, w, h));
         }
     }
@@ -381,6 +607,9 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         let Some(xml_id) = child.attribute("id") else {
             continue;
         };
+        if d.nodes.len() >= MAX_DIAGRAM_NODES {
+            return Err("O arquivo BPMN tem elementos demais para importar.".to_string());
+        }
         let mut name = child.attribute("name").unwrap_or("").to_string();
         if name.trim().is_empty() && kind == NodeKind::TextNote {
             name = child
@@ -418,8 +647,16 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
             desc,
             x,
             y,
-            w: if w > 4.0 { w } else { size.x },
-            h: if h > 4.0 { h } else { size.y },
+            w: if w > 4.0 {
+                w.min(MAX_ABS_COORD)
+            } else {
+                size.x
+            },
+            h: if h > 4.0 {
+                h.min(MAX_ABS_COORD)
+            } else {
+                size.y
+            },
             lane: None,
             fill: None,
         });
@@ -431,6 +668,9 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
 
     let mut lane_span = 0.0f32;
     for lane in doc.descendants().filter(|n| n.tag_name().name() == "lane") {
+        if d.lanes.len() >= MAX_DIAGRAM_LANES {
+            return Err("O arquivo BPMN tem raias demais para importar.".to_string());
+        }
         let id = d.alloc_id();
         let (x, y, w, h) = lane
             .attribute("id")
@@ -443,7 +683,11 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
             id,
             name: lane.attribute("name").unwrap_or("Raia").to_string(),
             y,
-            h: if h > 40.0 { h } else { 200.0 },
+            h: if h > 40.0 {
+                h.min(MAX_ABS_COORD)
+            } else {
+                200.0
+            },
         });
     }
     d.lanes.sort_by(|a, b| a.y.total_cmp(&b.y));
@@ -485,15 +729,19 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         .descendants()
         .filter(|n| n.tag_name().name() == "BPMNEdge")
     {
+        if edge_points.len() >= MAX_DIAGRAM_FLOWS {
+            return Err("O arquivo BPMN tem conexões demais para importar.".to_string());
+        }
         let Some(element) = edge.attribute("bpmnElement") else {
             continue;
         };
         let points: Vec<Pos2> = edge
             .children()
             .filter(|c| c.tag_name().name() == "waypoint")
+            .take(MAX_FLOW_WAYPOINTS)
             .filter_map(|wp| {
-                let x = wp.attribute("x")?.parse::<f32>().ok()?;
-                let y = wp.attribute("y")?.parse::<f32>().ok()?;
+                let x = parse_coord_attr(wp, "x")?;
+                let y = parse_coord_attr(wp, "y")?;
                 Some(pos2(x, y))
             })
             .collect();
@@ -512,6 +760,9 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         let (Some(&a), Some(&b)) = (map.get(src), map.get(dst)) else {
             continue;
         };
+        if d.flows.len() >= MAX_DIAGRAM_FLOWS {
+            return Err("O arquivo BPMN tem conexões demais para importar.".to_string());
+        }
         let id = d.alloc_id();
         let xml_id = f.attribute("id").unwrap_or("");
         let mut flow = Flow::new(id, a, b, f.attribute("name").unwrap_or(""));
@@ -525,7 +776,22 @@ pub fn import_bpmn(path: &Path) -> Result<Diagram, String> {
         d.flows.push(flow);
     }
 
+    validate_diagram(&mut d)?;
     Ok(d)
+}
+
+/// Escapes a CSV cell and neutralizes spreadsheet formulas: a document name
+/// such as `=HYPERLINK(...)` must stay text when the file is opened in Excel.
+fn csv_cell(raw: &str) -> String {
+    let mut cell: String = raw
+        .chars()
+        .map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c })
+        .collect();
+    let trimmed = cell.trim_start();
+    if trimmed.starts_with(['=', '+', '-', '@']) || cell.starts_with(['\t', '\r', '\n']) {
+        cell.insert(0, '\'');
+    }
+    format!("\"{}\"", cell.replace('"', "\"\""))
 }
 
 pub fn export_csv(path: &Path, d: &Diagram) -> Result<(), String> {
@@ -542,21 +808,21 @@ pub fn export_csv(path: &Path, d: &Diagram) -> Result<(), String> {
                 } else {
                     &t.name
                 };
-                name.replace('"', "'")
+                name.to_string()
             })
             .collect();
         s.push_str(&format!(
-            "{};{};\"{}\";\"{}\";{:.0};{:.0};{:.0};{:.0};\"{}\";\"{}\"\n",
+            "{};{};{};{};{:.0};{:.0};{:.0};{:.0};{};{}\n",
             n.id,
-            n.kind.label(),
-            n.name.replace('"', "'"),
-            d.lane_name(n.lane),
+            csv_cell(n.kind.label()),
+            csv_cell(&n.name),
+            csv_cell(&d.lane_name(n.lane)),
             n.x,
             n.y,
             n.w,
             n.h,
-            n.desc.replace('"', "'").replace('\n', " "),
-            outs.join(", ")
+            csv_cell(&n.desc),
+            csv_cell(&outs.join(", "))
         ));
     }
     let bytes = format!("\u{feff}{s}");
@@ -1532,9 +1798,21 @@ pub fn export_pdf(path: &Path, d: &Diagram) -> Result<(), String> {
 
 fn data_base() -> PathBuf {
     std::env::var_os("APPDATA")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|h| PathBuf::from(h).join(".local/share"))
+        })
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+        })
+        // Never fall back to the current working directory: it may be a
+        // read-only install folder or a folder another local user can write.
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Pasta de dados do GutoFlow Modeler (%APPDATA%\GutoFlowModeler no Windows).
@@ -1613,17 +1891,19 @@ fn default_true() -> bool {
 }
 
 fn read_config_file(path: &Path) -> Option<Config> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    let bytes = read_bytes_limited(
+        path,
+        MAX_CONFIG_BYTES,
+        "O arquivo de configuração é grande demais.",
+    )
+    .ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 fn write_config_to(path: &Path, cfg: &Config) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     if let Ok(text) = serde_json::to_string_pretty(cfg) {
-        let _ = fs::write(path, text);
+        let _ = write_atomic_no_backup(path, text.as_bytes());
     }
 }
 
@@ -1648,13 +1928,23 @@ pub fn save_config(cfg: &Config) {
 /// na pasta da versão anterior. Aceita os dois identificadores de formato.
 fn load_autosave_from(candidates: &[PathBuf]) -> Option<(PathBuf, Project)> {
     for path in candidates {
-        let Ok(text) = fs::read_to_string(path) else {
+        let Ok(bytes) = read_bytes_limited(
+            path,
+            MAX_PROJECT_BYTES,
+            "O arquivo de recuperação é grande demais.",
+        ) else {
             continue;
         };
-        let Ok(project) = serde_json::from_str::<Project>(&text) else {
+        let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
-        if project.format == PROJECT_FORMAT || project.format == LEGACY_PROJECT_FORMAT {
+        let Ok(mut project) = serde_json::from_str::<Project>(&text) else {
+            continue;
+        };
+        if (project.format == PROJECT_FORMAT || project.format == LEGACY_PROJECT_FORMAT)
+            && project.version == PROJECT_VERSION
+            && validate_diagram(&mut project.diagram).is_ok()
+        {
             return Some((path.clone(), project));
         }
     }
@@ -2156,6 +2446,172 @@ mod tests {
                 "DI route moved: {imported_pts:?} vs {original_pts:?}"
             );
         }
+    }
+
+    #[test]
+    fn hostile_documents_are_bounded_and_normalized() {
+        let mut d = crate::model::sample();
+        d.next_id = u32::MAX;
+        validate_diagram(&mut d).unwrap();
+        let max_id = d
+            .nodes
+            .iter()
+            .map(|n| n.id)
+            .chain(d.flows.iter().map(|f| f.id))
+            .chain(d.lanes.iter().map(|l| l.id))
+            .max()
+            .unwrap();
+        assert_eq!(d.next_id, max_id + 1);
+
+        let mut bad_geometry = crate::model::sample();
+        bad_geometry.nodes[0].x = f32::NAN;
+        assert!(validate_diagram(&mut bad_geometry).is_err());
+
+        let mut extreme_geometry = crate::model::sample();
+        extreme_geometry.nodes[0].x = 1e38;
+        assert!(validate_diagram(&mut extreme_geometry).is_err());
+
+        let mut duplicate = crate::model::sample();
+        duplicate.nodes[1].id = duplicate.nodes[0].id;
+        assert!(validate_diagram(&mut duplicate).is_err());
+
+        let mut too_many = Diagram::new("Grande demais");
+        for i in 0..=MAX_DIAGRAM_NODES {
+            too_many.nodes.push(Node {
+                id: i as u32 + 1,
+                kind: NodeKind::Task,
+                name: "T".into(),
+                desc: String::new(),
+                x: 0.0,
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+                lane: None,
+                fill: None,
+            });
+        }
+        assert!(validate_diagram(&mut too_many).is_err());
+
+        let mut too_many_points = crate::model::sample();
+        if let Some(flow) = too_many_points.flows.first_mut() {
+            flow.waypoints =
+                vec![crate::model::RoutePoint { x: 1.0, y: 1.0 }; MAX_FLOW_WAYPOINTS + 1];
+        }
+        assert!(validate_diagram(&mut too_many_points).is_err());
+
+        let dir = temp_dir("limits");
+        let cfg = dir.join("config.json");
+        fs::write(&cfg, vec![b' '; MAX_CONFIG_BYTES + 1]).unwrap();
+        assert!(read_config_file(&cfg).is_none());
+
+        let future = dir.join("futuro.bpm");
+        let json = serde_json::json!({
+            "format": PROJECT_FORMAT,
+            "version": PROJECT_VERSION + 1,
+            "saved_at": "",
+            "diagram": crate::model::sample(),
+        });
+        fs::write(&future, serde_json::to_string(&json).unwrap()).unwrap();
+        assert!(load_project(&future).is_err());
+    }
+
+    #[test]
+    fn csv_export_neutralizes_spreadsheet_formulas_and_line_breaks() {
+        let dir = temp_dir("csv-security");
+        let mut d = Diagram::new("=CMD|' /C calc'!A0");
+        d.add_lane();
+        d.lanes[0].name = "@SUM(1,1)".into();
+        let first = d.add_node(
+            NodeKind::Task,
+            "=HYPERLINK(\"http://evil\",\"x\")",
+            10.0,
+            10.0,
+        );
+        d.node_mut(first).unwrap().desc = " +cmd\nsegunda".into();
+        let second = d.add_node(NodeKind::Task, "+2+3", 200.0, 10.0);
+        d.add_flow(first, second, "=1+1").unwrap();
+        let path = dir.join("malicioso.csv");
+        export_csv(&path, &d).unwrap();
+        let csv = fs::read_to_string(&path).unwrap();
+        assert!(csv.starts_with('\u{feff}'));
+        assert_eq!(csv.lines().count(), d.nodes.len() + 1);
+        assert!(
+            csv.contains("\"'=HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\""),
+            "{csv}"
+        );
+        assert!(csv.contains("\"' +cmd segunda\""), "{csv}");
+        assert!(csv.contains("\"'@SUM(1,1)\""), "{csv}");
+        assert!(csv.contains("\"'+2+3\""), "{csv}");
+        assert!(!csv.contains("\n+cmd"), "{csv}");
+    }
+
+    #[test]
+    fn bpmn_import_rejects_dtd_and_sanitizes_non_finite_geometry() {
+        let dir = temp_dir("bpmn-security");
+        let dtd = dir.join("dtd.bpmn");
+        fs::write(
+            &dtd,
+            r#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><definitions><process id="p"><task id="t" name="&a;"/></process></definitions>"#,
+        )
+        .unwrap();
+        assert!(import_bpmn(&dtd).is_err());
+
+        let weird = dir.join("nan.bpmn");
+        fs::write(
+            &weird,
+            r#"<?xml version="1.0"?>
+<definitions xmlns:bpmndi="urn:di" xmlns:dc="urn:dc">
+  <process id="p" name="P"><task id="t" name="T" /></process>
+  <bpmndi:BPMNDiagram><bpmndi:BPMNPlane><bpmndi:BPMNShape bpmnElement="t">
+    <dc:Bounds x="NaN" y="1e999" width="-1" height="NaN" />
+  </bpmndi:BPMNShape></bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>"#,
+        )
+        .unwrap();
+        let d = import_bpmn(&weird).unwrap();
+        let node = &d.nodes[0];
+        assert!(
+            node.x.is_finite()
+                && node.y.is_finite()
+                && node.w.is_finite()
+                && node.h.is_finite()
+                && node.w > 0.0
+                && node.h > 0.0
+        );
+    }
+
+    #[test]
+    fn xml_exports_replace_illegal_control_characters() {
+        let dir = temp_dir("xml-controls");
+        let mut d = crate::model::sample();
+        d.nodes[0].name = "Antes\u{1}Depois".into();
+        d.notes = "Nota\u{0}segura".into();
+        let svg = dir.join("controle.svg");
+        export_svg(&svg, &d).unwrap();
+        let svg_text = fs::read_to_string(&svg).unwrap();
+        assert!(!svg_text.contains('\u{1}'));
+        roxmltree::Document::parse(&svg_text).unwrap();
+        let bpmn = dir.join("controle.bpmn");
+        export_bpmn(&bpmn, &d).unwrap();
+        let bpmn_text = fs::read_to_string(&bpmn).unwrap();
+        assert!(!bpmn_text.contains('\u{1}'));
+        roxmltree::Document::parse(&bpmn_text).unwrap();
+    }
+
+    #[test]
+    fn preferences_are_written_atomically_without_predictable_temp_files() {
+        let dir = temp_dir("atomic-config");
+        let path = dir.join("config.json");
+        let cfg = Config::default();
+        write_config_to(&path, &cfg);
+        write_config_to(&path, &cfg);
+        assert!(path.exists());
+        assert!(!dir.join("config.json.bak").exists());
+        let names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["config.json".to_string()]);
     }
 
     fn node_overlap_groups_for_io(pts: &[Pos2], rect: egui::Rect) -> Vec<(Pos2, Pos2)> {

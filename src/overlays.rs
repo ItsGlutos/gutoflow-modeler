@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 const NEXT_WIDTH: f32 = 392.0;
 const NEXT_PAD: f32 = 12.0;
-const NEXT_HEADER: f32 = 48.0;
+const NEXT_HEADER: f32 = 64.0;
 const NEXT_TILE_HEIGHT: f32 = 32.0;
 const NEXT_GAP: f32 = 6.0;
 
@@ -479,7 +479,7 @@ impl App {
         let title = format!("«{}»", truncate(&display_name(&node), 34));
 
         let mut keep = true;
-        let mut add: Option<NodeKind> = None;
+        let mut start_drag: Option<NodeKind> = None;
         let area = egui::Area::new(EguiId::new("quicknext"))
             .order(Order::Tooltip)
             .fixed_pos(origin)
@@ -506,6 +506,19 @@ impl App {
                     "CRIAR A PARTIR DE",
                     9.5,
                     t.faint,
+                    Align2::LEFT_CENTER,
+                    1,
+                );
+                text_in_rect(
+                    ui,
+                    &p,
+                    egui::Rect::from_min_max(
+                        pos2(rect.left() + NEXT_PAD, rect.top() + 47.0),
+                        pos2(rect.right() - NEXT_PAD, rect.top() + 61.5),
+                    ),
+                    "Arraste um tipo até o ponto desejado do quadro",
+                    10.2,
+                    t.muted,
                     Align2::LEFT_CENTER,
                     1,
                 );
@@ -555,7 +568,7 @@ impl App {
                     let resp = ui.interact(
                         tile,
                         ui.id().with(("next_tile", kind.label())),
-                        Sense::click(),
+                        Sense::click_and_drag(),
                     );
                     let hot = resp.hovered();
                     let bg = if hot { t.control_hover } else { t.control };
@@ -592,15 +605,30 @@ impl App {
                         t.text,
                     );
                     if hot {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     }
-                    if resp.clicked() {
-                        add = Some(kind);
-                        keep = false;
+                    if resp.drag_started() {
+                        start_drag = Some(kind);
                     }
                 }
             });
         let popup_rect = area.response.rect;
+        if let Some(kind) = start_drag {
+            let pointer = ctx
+                .input(|i| i.pointer.interact_pos())
+                .unwrap_or_else(|| source_rect.center());
+            let cursor = self.view.to_world(self.canvas_rect, pointer);
+            self.quick_next = None;
+            self.quick_next_rect = egui::Rect::NOTHING;
+            self.drag = Some(crate::canvas::DragState::NewSuccessor {
+                doc: idx,
+                source: node.id,
+                kind,
+                cursor,
+                preview: None,
+            });
+            return;
+        }
         if !state.just_opened {
             let pressed_outside = ctx.input(|i| {
                 i.pointer.any_pressed()
@@ -612,11 +640,6 @@ impl App {
             if pressed_outside {
                 keep = false;
             }
-        }
-        if let Some(kind) = add {
-            self.create_successor(node.id, kind);
-            self.quick_next_rect = egui::Rect::NOTHING;
-            return;
         }
         if keep {
             state.just_opened = false;

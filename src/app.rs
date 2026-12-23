@@ -86,6 +86,79 @@ pub struct QuickNextState {
     pub just_opened: bool,
 }
 
+/// Live result of dragging a successor tile from the creation window.
+/// The diagram clone contains the provisional element, its arrow and any
+/// existing arrows that Precision replanned for the current pointer position.
+#[derive(Clone)]
+pub struct SuccessorPreview {
+    pub diagram: Diagram,
+    pub node_id: Id,
+    pub flow_id: Id,
+    pub overlaps: Vec<routing::Overlap>,
+}
+
+/// Builds the provisional diagram for a successor being dragged. Nothing is
+/// persisted until the pointer is released over the canvas.
+pub fn successor_preview(
+    base: &Diagram,
+    source: Id,
+    kind: NodeKind,
+    cursor: Pos2,
+    snap: bool,
+    precision: bool,
+) -> Option<SuccessorPreview> {
+    base.node(source)?;
+    let size = kind.default_size();
+    let mut x = cursor.x - size.x * 0.5;
+    let mut y = cursor.y - size.y * 0.5;
+    if snap {
+        x = (x / SNAP).round() * SNAP;
+        y = (y / SNAP).round() * SNAP;
+    }
+    let rect = egui::Rect::from_min_size(egui::pos2(x, y), size);
+    let mut preview = base.clone();
+    let name = preview.default_name(kind);
+    let lane = preview.lane_at(rect.center().y).map(|lane| lane.id);
+    let node_id = preview.alloc_id();
+    preview.nodes.push(Node {
+        id: node_id,
+        kind,
+        name,
+        desc: String::new(),
+        x,
+        y,
+        w: size.x,
+        h: size.y,
+        lane,
+        fill: None,
+    });
+    let plan = precision
+        .then(|| preview.precision_route(source, node_id, None))
+        .flatten();
+    let flow_id = preview.alloc_id();
+    let mut flow = Flow::new(flow_id, source, node_id, "");
+    if let (Some(plan), Some(source_rect)) = (plan, preview.node(source).map(Node::rect)) {
+        if !plan.matches_auto(source_rect, rect) {
+            flow.set_route(&plan);
+        }
+    }
+    preview.flows.push(flow);
+    if precision {
+        preview.apply_precision_routes();
+    }
+    let overlaps = if precision {
+        preview.overlaps()
+    } else {
+        Vec::new()
+    };
+    Some(SuccessorPreview {
+        diagram: preview,
+        node_id,
+        flow_id,
+        overlaps,
+    })
+}
+
 pub struct ShotState {
     pub path: PathBuf,
     pub frames: u32,
@@ -498,54 +571,17 @@ impl App {
         }
     }
 
-    /// Creates a new element connected from `source`, aligned to the source's
-    /// centre line and placed in the nearest free position along that ruler.
-    /// Element and arrow share a single undo step.
-    pub fn create_successor(&mut self, source: Id, kind: NodeKind) {
+    /// Commits the preview produced while a successor was dragged from the
+    /// creation window. Element, arrow and any Precision detours are one undo step.
+    pub fn commit_successor_preview(&mut self, preview: SuccessorPreview) {
         let idx = self.active;
-        let Some(source_rect) = self.docs[idx].diagram.node(source).map(Node::rect) else {
-            self.quick_next = None;
-            self.quick_next_rect = egui::Rect::NOTHING;
+        if preview.diagram.node(preview.node_id).is_none() {
             return;
-        };
-        let size = kind.default_size();
-        let Some(placement) =
-            routing::best_aligned_placement(&self.docs[idx].diagram, source, size, self.precision)
-        else {
-            return;
-        };
-        let top_left = placement.top_left;
-        let name = self.docs[idx].diagram.default_name(kind);
-        let center = top_left + size * 0.5;
-        let lane = self.docs[idx].diagram.lane_at(center.y).map(|lane| lane.id);
-        self.push_undo();
-        let diagram = &mut self.docs[idx].diagram;
-        let new_id = diagram.alloc_id();
-        diagram.nodes.push(Node {
-            id: new_id,
-            kind,
-            name,
-            desc: String::new(),
-            x: top_left.x,
-            y: top_left.y,
-            w: size.x,
-            h: size.y,
-            lane,
-            fill: None,
-        });
-        // The contextual creation flow always uses the planned clean route;
-        // element and arrow are still one single undo step.
-        let flow_id = diagram.alloc_id();
-        let mut flow = Flow::new(flow_id, source, new_id, "");
-        if !placement
-            .route
-            .matches_auto(source_rect, egui::Rect::from_min_size(top_left, size))
-        {
-            flow.set_route(&placement.route);
         }
-        diagram.flows.push(flow);
+        self.push_undo();
+        self.docs[idx].diagram = preview.diagram;
         self.selection.clear();
-        self.selection.insert(new_id);
+        self.selection.insert(preview.node_id);
         self.selected_flow = None;
         self.tool = Tool::Select;
         self.connect_from = None;
@@ -554,6 +590,7 @@ impl App {
         self.quick_next_rect = egui::Rect::NOTHING;
         self.palette_drag = None;
         self.rename = None;
+        self.last_undo_time = None;
     }
 
     pub fn start_rename(&mut self, id: Id) {
@@ -888,26 +925,61 @@ impl App {
         p
     }
 
+    /// Builds a safe default file name from a document title. It never adds a
+    /// directory component and avoids characters Windows forbids or reserves.
+    fn safe_file_stem(name: &str, fallback: &str) -> String {
+        let mut stem: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+            .take(120)
+            .collect();
+        while stem.ends_with(['.', ' ']) {
+            stem.pop();
+        }
+        let upper = stem.to_ascii_uppercase();
+        let reserved = matches!(
+            upper.as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        );
+        if stem.is_empty() || upper == "." || upper == ".." || reserved {
+            fallback.to_string()
+        } else {
+            stem
+        }
+    }
+
     pub fn save_active(&mut self, save_as: bool) {
         let idx = self.active;
         let current = self.docs[idx].path.clone();
         let path = match (save_as, current) {
             (false, Some(existing)) => existing,
             (_, current) => {
-                let name = self.docs[idx].diagram.name.trim().to_string();
-                let safe: String = name
-                    .chars()
-                    .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
-                    .collect();
-                let default = format!(
-                    "{}.{}",
-                    if safe.is_empty() {
-                        "Processo"
-                    } else {
-                        safe.as_str()
-                    },
-                    io::PROJECT_EXT
-                );
+                let name = self.docs[idx].diagram.name.clone();
+                let safe = Self::safe_file_stem(&name, "Processo");
+                let default = format!("{safe}.{}", io::PROJECT_EXT);
                 let mut dlg = rfd::FileDialog::new()
                     .add_filter("Projeto GutoFlow (*.bpm)", &[io::PROJECT_EXT])
                     .set_file_name(&default);
@@ -926,14 +998,10 @@ impl App {
 
     pub fn save_copy(&mut self) {
         let idx = self.active;
-        let name = self.docs[idx].diagram.name.trim().to_string();
+        let name = self.docs[idx].diagram.name.clone();
         let default = format!(
             "{} - cópia.{}",
-            if name.is_empty() {
-                "Processo"
-            } else {
-                name.as_str()
-            },
+            Self::safe_file_stem(&name, "Processo"),
             io::PROJECT_EXT
         );
         let mut dlg = rfd::FileDialog::new()
@@ -981,12 +1049,8 @@ impl App {
 
     pub fn export(&mut self, kind: ExportKind, ctx: &Context) {
         let idx = self.active;
-        let name = self.docs[idx].diagram.name.trim().to_string();
-        let base = if name.is_empty() {
-            "Processo".to_string()
-        } else {
-            name
-        };
+        let name = self.docs[idx].diagram.name.clone();
+        let base = Self::safe_file_stem(&name, "Processo");
         let dir = self.docs[idx]
             .path
             .as_ref()
@@ -1090,13 +1154,9 @@ impl App {
             diagram: self.docs[idx].diagram.clone(),
         };
         if let Ok(text) = serde_json::to_string(&project) {
-            let dir = io::appdata_dir();
-            if std::fs::create_dir_all(&dir).is_ok() {
-                let path = io::autosave_path();
-                let tmp = path.with_extension("tmp");
-                if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
-                    self.autosaved_label = Some(io::now_short());
-                }
+            let path = io::autosave_path();
+            if io::write_atomic_no_backup(&path, text.as_bytes()).is_ok() {
+                self.autosaved_label = Some(io::now_short());
             }
         }
     }
@@ -1432,14 +1492,24 @@ impl App {
                     self.toast(&error, ToastKind::Error);
                 }
             }
-            updater::UpdateAction::Install(path) => self.install_update(ctx, &path, false),
-            updater::UpdateAction::SaveAndInstall(path) => self.install_update(ctx, &path, true),
+            updater::UpdateAction::Install(path, sha256) => {
+                self.install_update(ctx, &path, &sha256, false)
+            }
+            updater::UpdateAction::SaveAndInstall(path, sha256) => {
+                self.install_update(ctx, &path, &sha256, true)
+            }
             updater::UpdateAction::Close => self.updater.close(),
             updater::UpdateAction::PreferencesChanged => self.persist_config(),
         }
     }
 
-    fn install_update(&mut self, ctx: &Context, path: &Path, save_first: bool) {
+    fn install_update(
+        &mut self,
+        ctx: &Context,
+        path: &Path,
+        expected_sha256: &str,
+        save_first: bool,
+    ) {
         if save_first {
             let dirty: Vec<usize> = self
                 .docs
@@ -1463,7 +1533,7 @@ impl App {
         if self.docs.iter().any(|d| d.dirty) {
             return;
         }
-        match updater::run_installer(path) {
+        match updater::run_installer(path, expected_sha256) {
             Ok(()) => {
                 self.updater.installing();
                 self.allow_close = true;
@@ -1637,4 +1707,22 @@ pub fn swatch_clicked(ui: &mut Ui, color: Option<[u8; 3]>, selected: bool) -> bo
         );
     }
     resp.on_hover_text("Cor de fundo").clicked()
+}
+
+#[cfg(test)]
+mod filename_tests {
+    use super::*;
+
+    #[test]
+    fn suggested_names_cannot_escape_the_save_dialog() {
+        let sanitized = App::safe_file_stem("../evil:name*?<>|\u{1}", "Processo");
+        assert!(!sanitized.contains(['/', '\\', ':', '*', '?', '<', '>', '|']));
+        assert!(!sanitized.contains('\u{1}'));
+        assert_eq!(App::safe_file_stem("CON", "Processo"), "Processo");
+        assert_eq!(App::safe_file_stem("  ", "Processo"), "Processo");
+        assert_eq!(App::safe_file_stem("Projeto. ", "Processo"), "Projeto");
+        assert_eq!(App::safe_file_stem("a\u{1}b", "Processo"), "ab");
+        let long = "x".repeat(300);
+        assert_eq!(App::safe_file_stem(&long, "Processo").chars().count(), 120);
+    }
 }

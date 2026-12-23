@@ -712,7 +712,7 @@ fn large_diagram_stays_responsive_and_consistent() {
 }
 
 #[test]
-fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_node() {
+fn clicking_element_opens_creation_window_and_dragging_tile_drops_connected_node_where_released() {
     let mut h = Harness::new();
     let source = h.node("Solicitar compra");
     let nodes_before = h.node_count();
@@ -753,13 +753,75 @@ fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_nod
         .find(|(kind, _)| *kind == NodeKind::Task)
         .expect("task tile")
         .1;
+
+    // A plain click chooses nothing: the element only exists after a drag.
     h.click_at(task_tile.center());
     h.idle(1);
+    assert_eq!(h.node_count(), nodes_before);
+    assert_eq!(h.flow_count(), flows_before);
+    assert!(h.app.quick_next.is_some(), "a click keeps the window open");
+    assert!(h.app.drag.is_none(), "a click does not start a drag");
 
+    let target_world = source.center() + egui::vec2(360.0, 220.0);
+    let target_screen = h.screen(target_world);
     assert!(
-        h.app.quick_next.is_none(),
-        "choosing closes the creation window"
+        h.app.canvas_rect.contains(target_screen),
+        "test drop point {target_screen:?} must be visible in {:?}",
+        h.app.canvas_rect
     );
+    let start_screen = task_tile.center();
+    h.press(start_screen, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        h.move_to(start_screen + (target_screen - start_screen) * t);
+        h.idle(1);
+    }
+
+    assert!(h.app.quick_next.is_none(), "dragging out closes the window");
+    let preview = match &h.app.drag {
+        Some(DragState::NewSuccessor {
+            kind,
+            preview: Some(preview),
+            ..
+        }) => {
+            assert_eq!(*kind, NodeKind::Task);
+            preview.clone()
+        }
+        _ => panic!("dragging a tile must start the live successor preview"),
+    };
+    assert_eq!(
+        h.node_count(),
+        nodes_before,
+        "the preview is provisional until the pointer is released"
+    );
+    assert_eq!(h.flow_count(), flows_before);
+    let preview_node = preview.diagram.node(preview.node_id).expect("preview node");
+    let delta = preview_node.center() - target_world;
+    assert!(
+        delta.x.abs() <= 5.01 && delta.y.abs() <= 5.01,
+        "the ghost follows the pointer with grid snap: {:?} vs {:?}",
+        preview_node.center(),
+        target_world
+    );
+    let preview_flow = preview
+        .diagram
+        .flow(preview.flow_id)
+        .expect("preview arrow");
+    assert_eq!(preview_flow.from, source.id);
+    assert_eq!(preview_flow.to, preview.node_id);
+    let preview_pts = preview.diagram.flow_points(preview_flow);
+    assert!(preview_pts.len() >= 2);
+    for seg in preview_pts.windows(2) {
+        assert!(
+            (seg[1].x - seg[0].x).abs() < 0.05 || (seg[1].y - seg[0].y).abs() < 0.05,
+            "the live arrow must be orthogonal: {preview_pts:?}"
+        );
+    }
+
+    h.release(target_screen, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    assert!(h.app.drag.is_none());
+    assert!(h.app.quick_next.is_none());
     assert_eq!(h.node_count(), nodes_before + 1);
     assert_eq!(h.flow_count(), flows_before + 1);
     let d = &h.app.docs[h.app.active].diagram;
@@ -770,48 +832,20 @@ fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_nod
         .next()
         .expect("the new element is selected");
     let added = d.node(added_id).expect("new element").clone();
-    let source_now = d.node(source.id).expect("source").clone();
+    assert_eq!(added.id, preview.node_id);
     assert_eq!(added.kind, NodeKind::Task);
-    assert_ne!(added.id, source.id);
-    let aligned_x = (added.center().x - source_now.center().x).abs() < 0.01;
-    let aligned_y = (added.center().y - source_now.center().y).abs() < 0.01;
-    assert!(
-        aligned_x || aligned_y,
-        "new element must follow the source's alignment ruler: {:?} vs {:?}",
-        added.center(),
-        source_now.center()
+    assert_eq!(added.center(), preview_node.center());
+    // The drop follows the pointer instead of snapping to the old aligned slot.
+    assert!((added.center().x - source.center().x).abs() > 100.0);
+    assert!((added.center().y - source.center().y).abs() > 100.0);
+    assert_eq!(
+        d.lane_at(added.center().y).map(|lane| lane.id),
+        added.lane,
+        "the dropped element belongs to the lane under the pointer"
     );
-    assert!(
-        d.lanes.is_empty()
-            || d.lanes.iter().any(
-                |lane| added.rect().top() >= lane.y && added.rect().bottom() <= lane.y + lane.h
-            ),
-        "new element should sit fully inside a lane when lanes exist: {:?}",
-        added.rect()
-    );
-    for other in &d.nodes {
-        if other.id != added.id {
-            assert!(
-                !added
-                    .rect()
-                    .expand(0.5)
-                    .intersects(other.rect().expand(0.5)),
-                "new element {:?} overlaps {} {:?}",
-                added.rect(),
-                other.name,
-                other.rect()
-            );
-        }
-    }
-    let added_flow = d
-        .flows
-        .iter()
-        .find(|f| f.from == source.id && f.to == added.id)
-        .expect("automatic arrow from the clicked element to the new one");
-    assert!(
-        !added_flow.is_custom_route(),
-        "with Precision off the created arrow keeps the automatic route"
-    );
+    let added_flow = d.flow(preview.flow_id).expect("arrow from source to drop");
+    assert_eq!(added_flow.from, source.id);
+    assert_eq!(added_flow.to, added.id);
     let pts = d.flow_points(added_flow);
     assert!(pts.len() >= 2);
     for seg in pts.windows(2) {
@@ -820,26 +854,196 @@ fn clicking_element_opens_creation_window_and_tile_creates_aligned_connected_nod
             "new arrow must be straight/orthogonal: {pts:?}"
         );
     }
-    // Precision off hides every alert. The placement still avoids putting the
-    // new element on top of existing arrows, while the new arrow itself keeps
-    // the classic automatic route even if that route happens to cross one.
-    assert!(h.app.overlaps.is_empty());
-    for flow in d.flows.iter().filter(|f| f.id != added_flow.id) {
-        let pts = d.flow_points(flow);
-        assert!(
-            routing::node_overlap_groups(&pts, added.rect()).is_empty(),
-            "new element overlaps existing arrow {flow:?}: {pts:?}"
-        );
-    }
+    assert!(d.flows.iter().all(|flow| flow.id != added.id));
     assert!(h.app.docs[h.app.active].dirty);
 
-    // Element + automatic arrow are one undo step.
+    // Element + arrow are one undo step.
     h.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(h.node_count(), nodes_before);
     assert_eq!(h.flow_count(), flows_before);
     h.key(Key::Y, Modifiers::COMMAND);
     assert_eq!(h.node_count(), nodes_before + 1);
     assert_eq!(h.flow_count(), flows_before + 1);
+}
+
+#[test]
+fn dragging_successor_with_precision_replans_its_arrow_live() {
+    let mut h = Harness::new();
+    let mut d = Diagram::new("Precisão ao arrastar");
+    let lane = d.alloc_id();
+    d.lanes.push(Lane {
+        id: lane,
+        name: "Raia".into(),
+        y: 0.0,
+        h: 800.0,
+    });
+    d.add_node(NodeKind::StartEvent, "Início", 60.0, 366.0);
+    d.add_node(NodeKind::Task, "Bloqueio", 300.0, 353.0);
+    h.set_diagram(d);
+    h.app.set_precision(true);
+    h.idle(2);
+
+    let source = h.node("Início");
+    let blocker = h.node("Bloqueio");
+    let target_one = egui::pos2(780.0, 390.0);
+    let target_one_screen = h.screen(target_one);
+    assert!(h.app.canvas_rect.contains(target_one_screen));
+
+    h.click(source.center());
+    h.idle(2);
+    let popup = h.app.quick_next_rect;
+    let kinds = routing::successor_kinds();
+    let task_tile = overlays::quick_next_tile_rects(popup.min, &kinds)
+        .into_iter()
+        .find(|(kind, _)| *kind == NodeKind::Task)
+        .expect("task tile")
+        .1;
+    let start = task_tile.center();
+    h.press(start, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        h.move_to(start + (target_one_screen - start) * t);
+        h.idle(1);
+    }
+    h.idle(1);
+
+    let first = match &h.app.drag {
+        Some(DragState::NewSuccessor {
+            preview: Some(preview),
+            ..
+        }) => preview.clone(),
+        _ => panic!("the successor should still be dragged with a live preview"),
+    };
+    let first_node = first.diagram.node(first.node_id).unwrap().clone();
+    let first_flow = first.diagram.flow(first.flow_id).unwrap().clone();
+    let first_pts = first.diagram.flow_points(&first_flow);
+    let automatic = routing::expand_route(source.rect(), first_node.rect(), None, None, &[]);
+    assert!(
+        !routing::node_overlap_groups(&automatic, blocker.rect()).is_empty(),
+        "the automatic route would cross the blocker"
+    );
+    assert!(
+        routing::node_overlap_groups(&first_pts, blocker.rect()).is_empty(),
+        "Precision must detour around the blocker while the tile is still dragged: {first_pts:?}"
+    );
+    assert!(
+        first_flow.is_custom_route(),
+        "the live precision detour is stored in the preview"
+    );
+    assert!(
+        first.overlaps.is_empty(),
+        "the live preview should report the precision-cleaned diagram: {:?}",
+        first.overlaps
+    );
+
+    // Moving the pointer updates the same preview immediately, before any drop.
+    let target_two = egui::pos2(640.0, 120.0);
+    let target_two_screen = h.screen(target_two);
+    assert!(h.app.canvas_rect.contains(target_two_screen));
+    let previous_screen = h.screen(first_node.center());
+    for i in 1..=4 {
+        let t = i as f32 / 4.0;
+        h.move_to(previous_screen + (target_two_screen - previous_screen) * t);
+        h.idle(1);
+    }
+    let second = match &h.app.drag {
+        Some(DragState::NewSuccessor {
+            preview: Some(preview),
+            ..
+        }) => preview.clone(),
+        _ => panic!("the live preview should survive moving the pointer"),
+    };
+    let second_node = second.diagram.node(second.node_id).unwrap().clone();
+    let second_flow = second.diagram.flow(second.flow_id).unwrap();
+    let second_pts = second.diagram.flow_points(second_flow);
+    assert_ne!(second_node.center(), first_node.center());
+    assert!(
+        (second_node.center() - target_two).length() < 8.0,
+        "the ghost follows the new pointer position"
+    );
+    assert_ne!(
+        second_pts, first_pts,
+        "the arrow is recalculated at the new pointer position while dragging"
+    );
+
+    h.release(target_two_screen, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    let d = &h.app.docs[h.app.active].diagram;
+    let committed = d.flow(second.flow_id).expect("committed arrow");
+    assert_eq!(d.flow_points(committed), second_pts);
+}
+
+#[test]
+fn precision_replans_existing_arrows_live_while_an_element_is_dragged() {
+    let mut h = Harness::new();
+    let mut d = Diagram::new("Precisão ao mover");
+    let lane = d.alloc_id();
+    d.lanes.push(Lane {
+        id: lane,
+        name: "Raia".into(),
+        y: 0.0,
+        h: 900.0,
+    });
+    let a = d.add_node(NodeKind::Task, "A", 60.0, 200.0);
+    let b = d.add_node(NodeKind::Task, "B", 650.0, 200.0);
+    let c = d.add_node(NodeKind::Task, "C", 350.0, 520.0);
+    let flow = d.add_flow(a, b, "").unwrap();
+    h.set_diagram(d);
+    h.app.set_precision(true);
+    h.idle(2);
+
+    let before = {
+        let d = &h.app.docs[h.app.active].diagram;
+        d.flow_points(d.flow(flow).unwrap())
+    };
+    let original_c = h.node("C");
+    let original_a = h.node("A");
+    let target_center = egui::pos2(434.0, 237.0);
+    let start_screen = h.screen(original_c.center());
+    let target_screen = h.screen(target_center);
+    assert!(h.app.canvas_rect.contains(target_screen));
+    h.press(start_screen, PointerButton::Primary, Modifiers::NONE);
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        h.move_to(start_screen + (target_screen - start_screen) * t);
+        h.idle(1);
+    }
+    h.idle(1);
+    assert!(matches!(
+        h.app.drag,
+        Some(DragState::Move { moved: true, .. })
+    ));
+    let d = &h.app.docs[h.app.active].diagram;
+    let c_now = d.node(c).unwrap().clone();
+    assert!(
+        (c_now.center() - target_center).length() < 6.0,
+        "the element follows the pointer: {:?}",
+        c_now.center()
+    );
+    let a_rect = d.node(original_a.id).unwrap().rect();
+    let b_rect = d.node(b).unwrap().rect();
+    assert!(
+        a_rect.right() < c_now.rect().left() && c_now.rect().right() < b_rect.left(),
+        "the dragged element sits in the middle of the A→B straight line"
+    );
+    let during = d.flow_points(d.flow(flow).unwrap());
+    assert_ne!(
+        during, before,
+        "the existing arrow must already be replanned before the mouse is released"
+    );
+    assert!(
+        routing::node_overlap_groups(&during, c_now.rect()).is_empty(),
+        "live Precision keeps the existing arrow off the dragged element: {during:?}"
+    );
+
+    h.release(target_screen, PointerButton::Primary, Modifiers::NONE);
+    h.idle(1);
+    assert!(h.app.drag.is_none());
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.idle(1);
+    let d = &h.app.docs[h.app.active].diagram;
+    assert_eq!(d.node(c).unwrap().center(), original_c.center());
+    assert_eq!(d.flow_points(d.flow(flow).unwrap()), before);
 }
 
 #[test]

@@ -76,8 +76,10 @@ Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE-DOCS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\AGENTS.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\SECURITY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\docs\*.png"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#SourceDir}\docs\ROADMAP.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#SourceDir}\docs\SECURITY-AUDIT.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\gutoflow.ico"; Comment: "Abrir o {#AppName}"

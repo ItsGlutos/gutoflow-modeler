@@ -6,18 +6,24 @@
 //! becomes an editable GutoFlow diagram; it is never a native project and is
 //! therefore imported with a new destination instead of being overwritten.
 
+use crate::io::{
+    MAX_ABS_COORD, MAX_DIAGRAM_FLOWS, MAX_DIAGRAM_LANES, MAX_DIAGRAM_NODES, MAX_FLOW_WAYPOINTS,
+};
 use crate::model::{Diagram, Flow, Lane, Node, NodeKind};
 use crate::routing;
 use eframe::egui::{pos2, Pos2};
 use std::collections::HashMap;
-use std::fs;
 use std::io::{Cursor, Read};
 use std::path::Path;
 use zip::ZipArchive;
 
-const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PAGES: usize = 64;
+const MAX_OUTER_ENTRIES: usize = 2_048;
+const MAX_INNER_ENTRIES: usize = 256;
+const MAX_TOTAL_XML_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TOTAL_PAGES_NODES: usize = 20_000;
 
 #[derive(Clone, Copy)]
 struct Geometry {
@@ -29,26 +35,31 @@ struct Geometry {
 
 /// Reads a Bizagi `.bpm` and imports its main diagram page.
 pub fn import(path: &Path) -> Result<Diagram, String> {
-    let meta = fs::metadata(path).map_err(|e| format!("Não foi possível abrir: {e}"))?;
-    if meta.len() > MAX_FILE_BYTES {
-        return Err("O arquivo do Bizagi é grande demais para importar.".to_string());
-    }
-    let bytes = fs::read(path).map_err(|e| format!("Não foi possível abrir: {e}"))?;
+    let bytes = crate::io::read_bytes_limited(
+        path,
+        MAX_FILE_BYTES,
+        "O arquivo do Bizagi é grande demais para importar.",
+    )?;
     import_bytes(&bytes)
 }
 
 fn import_bytes(bytes: &[u8]) -> Result<Diagram, String> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err("O arquivo do Bizagi é grande demais para importar.".to_string());
+    }
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|e| format!("Este arquivo .bpm não é um pacote do Bizagi Modeler: {e}"))?;
-    let names: Vec<String> = archive.file_names().map(str::to_string).collect();
-    let diag_names: Vec<(usize, String)> = names
-        .into_iter()
-        .enumerate()
-        .filter(|(_, name)| name.to_ascii_lowercase().ends_with(".diag"))
-        .take(MAX_PAGES + 1)
-        .collect();
-    if diag_names.len() > MAX_PAGES {
-        return Err("O arquivo do Bizagi tem páginas demais para importar.".to_string());
+    if archive.len() > MAX_OUTER_ENTRIES {
+        return Err("O arquivo do Bizagi tem entradas demais para importar.".to_string());
+    }
+    let mut diag_names: Vec<(usize, String)> = Vec::new();
+    for (index, name) in archive.file_names().enumerate() {
+        if name.to_ascii_lowercase().ends_with(".diag") {
+            if diag_names.len() >= MAX_PAGES {
+                return Err("O arquivo do Bizagi tem páginas demais para importar.".to_string());
+            }
+            diag_names.push((index, name.to_string()));
+        }
     }
     if diag_names.is_empty() {
         return Err(
@@ -57,12 +68,27 @@ fn import_bytes(bytes: &[u8]) -> Result<Diagram, String> {
         );
     }
 
-    let mut pages: Vec<Diagram> = Vec::new();
+    let mut best: Option<Diagram> = None;
     let mut first_error: Option<String> = None;
+    let mut xml_budget = MAX_TOTAL_XML_BYTES;
+    let mut total_nodes = 0usize;
     for (index, name) in diag_names {
-        let result = read_page(&mut archive, index, &name);
-        match result {
-            Ok(diagram) => pages.push(diagram),
+        match read_page(&mut archive, index, &name, &mut xml_budget) {
+            Ok(diagram) => {
+                total_nodes = total_nodes.saturating_add(diagram.nodes.len());
+                if total_nodes > MAX_TOTAL_PAGES_NODES {
+                    return Err(
+                        "O arquivo do Bizagi tem elementos demais para importar.".to_string()
+                    );
+                }
+                if best
+                    .as_ref()
+                    .map(|current| diagram.nodes.len() >= current.nodes.len())
+                    .unwrap_or(true)
+                {
+                    best = Some(diagram);
+                }
+            }
             Err(error) => {
                 if first_error.is_none() {
                     first_error = Some(error);
@@ -70,7 +96,7 @@ fn import_bytes(bytes: &[u8]) -> Result<Diagram, String> {
             }
         }
     }
-    let Some(mut best) = pages.into_iter().max_by_key(|page| page.nodes.len()) else {
+    let Some(mut best) = best else {
         return Err(first_error.unwrap_or_else(|| {
             "O arquivo do Bizagi não tem uma página que o GutoFlow consiga ler.".to_string()
         }));
@@ -100,6 +126,7 @@ fn read_page<R: Read + std::io::Seek>(
     outer: &mut ZipArchive<R>,
     index: usize,
     name: &str,
+    xml_budget: &mut usize,
 ) -> Result<Diagram, String> {
     let size = outer
         .by_index(index)
@@ -116,14 +143,18 @@ fn read_page<R: Read + std::io::Seek>(
     let diag = read_limit(entry, MAX_ENTRY_BYTES)?;
     let mut inner = ZipArchive::new(Cursor::new(diag))
         .map_err(|e| format!("A página «{name}» do Bizagi não pôde ser aberta: {e}"))?;
-    let inner_names: Vec<String> = inner.file_names().map(str::to_string).collect();
-    let xml_name = inner_names
-        .iter()
+    if inner.len() > MAX_INNER_ENTRIES {
+        return Err(format!(
+            "A página «{name}» do Bizagi tem entradas demais para importar."
+        ));
+    }
+    let xml_name = inner
+        .file_names()
         .find(|entry| {
             entry.eq_ignore_ascii_case("Diagram.xml")
                 || entry.to_ascii_lowercase().ends_with("/diagram.xml")
         })
-        .cloned()
+        .map(str::to_string)
         .ok_or_else(|| format!("A página «{name}» do Bizagi não tem um Diagram.xml."))?;
     let xml_size = inner
         .by_name(&xml_name)
@@ -136,6 +167,10 @@ fn read_page<R: Read + std::io::Seek>(
         .by_name(&xml_name)
         .map_err(|e| format!("Não foi possível ler «{xml_name}»: {e}"))?;
     let xml = read_limit(xml_entry, MAX_ENTRY_BYTES)?;
+    if xml.len() > *xml_budget {
+        return Err("O arquivo do Bizagi tem dados demais para importar no total.".to_string());
+    }
+    *xml_budget -= xml.len();
     let xml = std::str::from_utf8(&xml)
         .map_err(|_| format!("«{xml_name}» não está em UTF-8 e não pôde ser lido."))?;
     parse_page(xml).map_err(|e| format!("Página «{name}» do Bizagi: {e}"))
@@ -163,6 +198,7 @@ fn number(node: roxmltree::Node<'_, '_>, attr: &str) -> Option<f32> {
         .parse::<f32>()
         .ok()
         .filter(|v| v.is_finite())
+        .map(|v| v.clamp(-MAX_ABS_COORD, MAX_ABS_COORD))
 }
 
 fn geometry(node: roxmltree::Node<'_, '_>) -> Option<Geometry> {
@@ -189,7 +225,11 @@ fn count_activities(process: roxmltree::Node<'_, '_>) -> usize {
 }
 
 fn parse_page(xml: &str) -> Result<Diagram, String> {
-    let doc = roxmltree::Document::parse(xml)
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: 200_000,
+    };
+    let doc = roxmltree::Document::parse_with_options(xml, options)
         .map_err(|e| format!("o Diagram.xml não é um XML válido ({e})."))?;
     let root = doc.root_element();
     if root.tag_name().name() != "Package" {
@@ -262,6 +302,9 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
             .children()
             .filter(|c| c.is_element() && c.tag_name().name() == "Lane")
         {
+            if raw_lanes.len() >= MAX_DIAGRAM_LANES {
+                return Err("o processo tem raias demais para importar.".to_string());
+            }
             raw_lanes.push((
                 lane.attribute("Name").unwrap_or("Raia").to_string(),
                 geometry(lane).unwrap_or(Geometry {
@@ -278,6 +321,9 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
             .descendants()
             .filter(|c| c.tag_name().name() == "Lane")
         {
+            if raw_lanes.len() >= MAX_DIAGRAM_LANES {
+                return Err("o processo tem raias demais para importar.".to_string());
+            }
             raw_lanes.push((
                 lane.attribute("Name").unwrap_or("Raia").to_string(),
                 geometry(lane).unwrap_or(Geometry {
@@ -324,6 +370,9 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
             let Some(xml_id) = activity.attribute("Id") else {
                 continue;
             };
+            if d.nodes.len() >= MAX_DIAGRAM_NODES {
+                return Err("o processo tem elementos demais para importar.".to_string());
+            }
             let kind = activity_kind(activity);
             let default = kind.default_size();
             let g = geometry(activity).unwrap_or(Geometry {
@@ -377,6 +426,9 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
             }
             if name.trim().is_empty() {
                 name = artifact.attribute("Name").unwrap_or("").to_string();
+            }
+            if d.nodes.len() >= MAX_DIAGRAM_NODES {
+                return Err("o processo tem elementos demais para importar.".to_string());
             }
             let id = d.alloc_id();
             d.nodes.push(Node {
@@ -440,6 +492,9 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
             let (Some(&from), Some(&to)) = (map.get(from_xml), map.get(to_xml)) else {
                 continue;
             };
+            if d.flows.len() >= MAX_DIAGRAM_FLOWS {
+                return Err("o processo tem conexões demais para importar.".to_string());
+            }
             let mut flow = Flow::new(
                 d.alloc_id(),
                 from,
@@ -459,6 +514,7 @@ fn parse_page(xml: &str) -> Result<Diagram, String> {
         }
     }
 
+    crate::io::validate_diagram(&mut d)?;
     Ok(d)
 }
 
@@ -477,6 +533,7 @@ fn connector_points(
         let points: Vec<Pos2> = info
             .children()
             .filter(|c| c.is_element() && c.tag_name().name() == "Coordinates")
+            .take(MAX_FLOW_WAYPOINTS)
             .filter_map(|c| {
                 Some(pos2(
                     number(c, "XCoordinate")? - origin_x,
@@ -860,5 +917,23 @@ mod tests {
         let from_bpmn = crate::io::open_any(&bpmn).unwrap();
         assert_eq!(from_bpmn.lane_width(), 2000.0);
         assert_eq!(from_bpmn.nodes.len(), diagram.nodes.len());
+    }
+
+    #[test]
+    fn rejects_excessive_inner_entries_and_dtd() {
+        let options = SimpleFileOptions::default();
+        let mut inner = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..=MAX_INNER_ENTRIES {
+            inner
+                .start_file(format!("ruido-{index}.txt"), options)
+                .unwrap();
+        }
+        let inner = inner.finish().unwrap().into_inner();
+        let mut outer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        outer.start_file("pagina.diag", options).unwrap();
+        outer.write_all(&inner).unwrap();
+        let bytes = outer.finish().unwrap().into_inner();
+        assert!(import_bytes(&bytes).is_err());
+        assert!(parse_page(r#"<!DOCTYPE Package><Package />"#).is_err());
     }
 }

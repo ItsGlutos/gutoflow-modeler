@@ -40,12 +40,28 @@ impl Default for View {
 }
 
 impl View {
+    fn safe_zoom(self) -> f32 {
+        if self.zoom.is_finite() && self.zoom > 0.0 {
+            self.zoom.clamp(0.2, 3.0)
+        } else {
+            Self::default().zoom
+        }
+    }
+
+    fn safe_pan(self) -> Vec2 {
+        if self.pan.x.is_finite() && self.pan.y.is_finite() {
+            self.pan
+        } else {
+            Vec2::ZERO
+        }
+    }
+
     pub fn to_screen(self, rect: Rect, p: Pos2) -> Pos2 {
-        rect.min + self.pan + p.to_vec2() * self.zoom
+        rect.min + self.safe_pan() + p.to_vec2() * self.safe_zoom()
     }
 
     pub fn to_world(self, rect: Rect, s: Pos2) -> Pos2 {
-        ((s - rect.min - self.pan) / self.zoom).to_pos2()
+        ((s - rect.min - self.safe_pan()) / self.safe_zoom()).to_pos2()
     }
 
     pub fn fit(&mut self, rect: Rect, bounds: Rect) {
@@ -65,6 +81,19 @@ impl View {
     }
 
     fn fit_padded(&mut self, rect: Rect, bounds: Rect, pad: Vec2, top: f32) {
+        let finite = |x: f32| x.is_finite();
+        if !finite(rect.min.x)
+            || !finite(rect.min.y)
+            || !finite(rect.max.x)
+            || !finite(rect.max.y)
+            || !finite(bounds.min.x)
+            || !finite(bounds.min.y)
+            || !finite(bounds.max.x)
+            || !finite(bounds.max.y)
+        {
+            *self = Self::default();
+            return;
+        }
         let usable = Rect::from_min_max(
             pos2(rect.left() + 18.0, rect.top() + top),
             pos2(
@@ -77,15 +106,26 @@ impl View {
         let zoom = (avail_w / bounds.width().max(1.0))
             .min(avail_h / bounds.height().max(1.0))
             .clamp(0.2, 1.35);
+        let pan = usable.center() - rect.min - bounds.center().to_vec2() * zoom;
+        if !finite(zoom) || !finite(pan.x) || !finite(pan.y) {
+            *self = Self::default();
+            return;
+        }
         self.zoom = zoom;
-        self.pan = usable.center() - rect.min - bounds.center().to_vec2() * zoom;
+        self.pan = pan;
     }
 
     pub fn zoom_around(&mut self, rect: Rect, anchor: Pos2, factor: f32) {
+        if !factor.is_finite() || factor <= 0.0 || !anchor.x.is_finite() || !anchor.y.is_finite() {
+            return;
+        }
         let before = self.to_world(rect, anchor);
-        self.zoom = (self.zoom * factor).clamp(0.2, 3.0);
+        self.zoom = (self.safe_zoom() * factor).clamp(0.2, 3.0);
         let after = self.to_world(rect, anchor);
-        self.pan += (before - after) * self.zoom;
+        let pan = self.safe_pan() + (before - after) * self.zoom;
+        if pan.x.is_finite() && pan.y.is_finite() {
+            self.pan = pan;
+        }
     }
 }
 
@@ -112,6 +152,15 @@ pub enum DragState {
         horizontal: bool,
         snapshot: Diagram,
         moved: bool,
+    },
+    /// A successor tile dragged out of the "Criar a partir de" window. The
+    /// preview is rebuilt at every pointer position until the element is dropped.
+    NewSuccessor {
+        doc: usize,
+        source: Id,
+        kind: NodeKind,
+        cursor: Pos2,
+        preview: Option<crate::app::SuccessorPreview>,
     },
     Pan,
 }
@@ -187,34 +236,79 @@ fn dist_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     (p - proj).length()
 }
 
+/// Grid positions in world coordinates. The result is capped and skips
+/// non-advancing float values: `x += GRID` would spin forever when `|x|` is
+/// large enough that the ULP exceeds GRID.
+fn grid_lines(min: f32, max: f32) -> Vec<f32> {
+    const MAX_GRID_LINES: usize = 600;
+    if !min.is_finite() || !max.is_finite() || max < min {
+        return Vec::new();
+    }
+    let start = (min / GRID).floor();
+    let end = (max / GRID).ceil();
+    if !start.is_finite() || !end.is_finite() {
+        return Vec::new();
+    }
+    let span = end - start;
+    if !span.is_finite() || span < 0.0 || span > MAX_GRID_LINES as f32 {
+        return Vec::new();
+    }
+    let count = span as usize;
+    let mut lines = Vec::with_capacity(count.saturating_add(1));
+    let mut last: Option<f32> = None;
+    for index in 0..=count {
+        let line = (start + index as f32) * GRID;
+        if !line.is_finite() {
+            return Vec::new();
+        }
+        if last != Some(line) {
+            lines.push(line);
+            last = Some(line);
+        }
+    }
+    lines
+}
+
 fn draw_grid(p: &Painter, rect: Rect, view: View, t: &Palette) {
     let step = GRID * view.zoom;
-    if step < 7.0 {
+    if !step.is_finite() || step < 7.0 {
+        return;
+    }
+    if !rect.min.x.is_finite()
+        || !rect.min.y.is_finite()
+        || !rect.max.x.is_finite()
+        || !rect.max.y.is_finite()
+    {
         return;
     }
     let wl = view.to_world(rect, rect.min);
     let wr = view.to_world(rect, rect.max);
+    if !wl.x.is_finite() || !wl.y.is_finite() || !wr.x.is_finite() || !wr.y.is_finite() {
+        return;
+    }
     let minor = t.grid_minor;
     let major = t.grid_major;
-    let mut x = (wl.x / GRID).floor() * GRID;
-    while x <= wr.x {
+    for x in grid_lines(wl.x, wr.x) {
         let sx = view.to_screen(rect, pos2(x, 0.0)).x;
-        let is_major = (x.round() as i32) % 100 == 0;
+        if !sx.is_finite() {
+            continue;
+        }
+        let is_major = (x.round() as i64) % 100 == 0;
         p.line_segment(
             [pos2(sx, rect.top()), pos2(sx, rect.bottom())],
             Stroke::new(1.0_f32, if is_major { major } else { minor }),
         );
-        x += GRID;
     }
-    let mut y = (wl.y / GRID).floor() * GRID;
-    while y <= wr.y {
+    for y in grid_lines(wl.y, wr.y) {
         let sy = view.to_screen(rect, pos2(0.0, y)).y;
-        let is_major = (y.round() as i32) % 100 == 0;
+        if !sy.is_finite() {
+            continue;
+        }
+        let is_major = (y.round() as i64) % 100 == 0;
         p.line_segment(
             [pos2(rect.left(), sy), pos2(rect.right(), sy)],
             Stroke::new(1.0_f32, if is_major { major } else { minor }),
         );
-        y += GRID;
     }
 }
 
@@ -737,6 +831,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else {
             CursorIcon::ResizeHorizontal
         });
+    } else if let Some(DragState::NewSuccessor { .. }) = &app.drag {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     } else if hovered {
         if space {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
@@ -978,6 +1074,37 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     }
+    // Precision recalculates existing arrows live while an element is dragged:
+    // start from the drag snapshot, put the moving nodes at their current
+    // positions and replan only the routes that need it.
+    let live_precision_flows = if app.precision {
+        match &app.drag {
+            Some(DragState::Move {
+                snapshot,
+                moved: true,
+                orig,
+                ..
+            }) => {
+                let mut next = snapshot.clone();
+                for (id, _) in orig {
+                    if let (Some(current), Some(previous)) =
+                        (app.docs[idx].diagram.node(*id), next.node_mut(*id))
+                    {
+                        previous.x = current.x;
+                        previous.y = current.y;
+                    }
+                }
+                next.apply_precision_routes();
+                Some(next.flows)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if let Some(flows) = live_precision_flows {
+        app.docs[idx].diagram.flows = flows;
+    }
     if let Some(DragState::FlowSegment {
         flow_id,
         segment,
@@ -1027,6 +1154,34 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if let Some(w) = world {
             *cursor = w;
         }
+    }
+    if let Some(DragState::NewSuccessor { cursor, .. }) = &mut app.drag {
+        if let Some(w) = world {
+            *cursor = w;
+        }
+    }
+    // Rebuild the provisional node and route at the current pointer position.
+    // In Precision mode this includes the new arrow's detour and any existing
+    // arrows that benefit from being replanned around the dragged element.
+    let new_successor_preview = match &app.drag {
+        Some(DragState::NewSuccessor {
+            doc,
+            source,
+            kind,
+            cursor,
+            ..
+        }) if *doc == idx => crate::app::successor_preview(
+            &app.docs[idx].diagram,
+            *source,
+            *kind,
+            *cursor,
+            app.snap,
+            app.precision,
+        ),
+        _ => None,
+    };
+    if let Some(DragState::NewSuccessor { preview, .. }) = &mut app.drag {
+        *preview = new_successor_preview;
     }
 
     // Primary button released.
@@ -1142,6 +1297,30 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         app.selected_flow = None;
                     }
                 }
+                DragState::NewSuccessor {
+                    doc,
+                    source,
+                    kind,
+                    cursor,
+                    preview,
+                } => {
+                    if doc == idx && pos.is_some_and(|p| rect.contains(p)) {
+                        let ready = preview.or_else(|| {
+                            crate::app::successor_preview(
+                                &app.docs[idx].diagram,
+                                source,
+                                kind,
+                                world.unwrap_or(cursor),
+                                app.snap,
+                                app.precision,
+                            )
+                        });
+                        if let Some(preview) = ready {
+                            app.commit_successor_preview(preview);
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
                 DragState::Pan => {}
             }
         }
@@ -1196,9 +1375,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let zoom = view.zoom;
     let turbo = app.turbo;
     let d = &app.docs[idx].diagram;
+    let successor_preview = match &app.drag {
+        Some(DragState::NewSuccessor {
+            preview: Some(preview),
+            ..
+        }) => Some(preview),
+        _ => None,
+    };
+    let preview_paths: Option<Vec<(Id, Vec<Pos2>, String)>> = successor_preview.map(|preview| {
+        preview
+            .diagram
+            .flows
+            .iter()
+            .map(|flow| {
+                (
+                    flow.id,
+                    preview.diagram.flow_points(flow),
+                    flow.label.clone(),
+                )
+            })
+            .collect()
+    });
+    let paint_paths = preview_paths.as_deref().unwrap_or(&paths);
 
     // Flows.
-    for (fid, pts, label) in &paths {
+    for (fid, pts, label) in paint_paths {
         if pts.len() < 2 {
             continue;
         }
@@ -1211,12 +1412,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             continue;
         }
         let selected = app.selected_flow == Some(*fid);
-        let color = if selected {
+        let preview_edge = successor_preview.is_some_and(|preview| preview.flow_id == *fid);
+        let color = if selected || preview_edge {
             t.accent_stroke
         } else {
             t.flow_line
         };
-        let w = if selected { 2.3 } else { 1.55 } * zoom.clamp(0.65, 1.35);
+        let w = if selected || preview_edge { 2.3 } else { 1.55 } * zoom.clamp(0.65, 1.35);
         if !turbo && !export_light {
             painter.add(Shape::line(
                 spts.iter().map(|p| *p + vec2(0.0, 1.5)).collect(),
@@ -1267,6 +1469,33 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             export_light,
             turbo,
         );
+    }
+
+    // Ghost of the successor while it is dragged out of the creation window.
+    if !presenting {
+        if let Some(preview) = successor_preview {
+            if let Some(node) = preview.diagram.node(preview.node_id) {
+                let sr = screen_rect(view, rect, node.rect());
+                draw_node(
+                    ui,
+                    &painter,
+                    node,
+                    sr,
+                    zoom,
+                    false,
+                    false,
+                    theme,
+                    export_light,
+                    turbo,
+                );
+                outline(
+                    &painter,
+                    sr.expand(3.0),
+                    9.0,
+                    Stroke::new(2.0_f32, t.accent_stroke),
+                );
+            }
+        }
     }
 
     // Adjustable route handles for the selected connection. Each dot sits on
@@ -1338,7 +1567,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         && app.tool != Tool::Connect
         && !matches!(
             app.drag,
-            Some(DragState::Move { .. }) | Some(DragState::Marquee { .. })
+            Some(DragState::Move { .. })
+                | Some(DragState::Marquee { .. })
+                | Some(DragState::NewSuccessor { .. })
         )
     {
         if let Some(pid) = hover_port.or(hover_node).or(single_sel) {
@@ -1480,7 +1711,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // One red exclamation per overlap, never just one per element. Markers are
     // hidden when Precision is off and in clean PNG exports.
     if !export_light && app.precision && !presenting {
-        draw_overlap_markers(&painter, rect, view, &app.overlaps);
+        let overlaps = successor_preview
+            .map(|preview| preview.overlaps.as_slice())
+            .unwrap_or(app.overlaps.as_slice());
+        draw_overlap_markers(&painter, rect, view, overlaps);
     }
 
     // Empty-state hint.
@@ -1526,4 +1760,32 @@ pub fn quick_add_matches(filter: &str) -> Vec<NodeKind> {
         .collect();
     out.truncate(8);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_lines_are_bounded_for_extreme_and_non_finite_ranges() {
+        assert!(grid_lines(f32::NAN, 100.0).is_empty());
+        assert!(grid_lines(0.0, f32::INFINITY).is_empty());
+        assert!(grid_lines(0.0, 20.0 * 10_000.0).is_empty());
+        assert!(grid_lines(1e38, 1e38).len() <= 1);
+        let lines = grid_lines(-50.0, 150.0);
+        assert!(lines.len() <= 600);
+        assert!(lines.contains(&0.0));
+        assert!(lines.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn fit_rejects_non_finite_geometry_and_keeps_a_usable_view() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0));
+        let bad = Rect::from_min_max(pos2(f32::NAN, 0.0), pos2(100.0, 100.0));
+        let mut view = View::default();
+        view.fit(rect, bad);
+        assert!(view.zoom.is_finite() && view.pan.x.is_finite() && view.pan.y.is_finite());
+        view.zoom_around(rect, pos2(500.0, 400.0), f32::NAN);
+        assert!(view.zoom.is_finite() && view.zoom >= 0.2 && view.zoom <= 3.0);
+    }
 }

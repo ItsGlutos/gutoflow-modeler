@@ -1170,6 +1170,7 @@ fn candidate_is_free(rect: Rect, d: &Diagram) -> Option<Rect> {
 /// top-left corner and the clean orthogonal route that connects it to its
 /// source.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct SuccessorPlacement {
     pub top_left: Pos2,
     pub route: RoutePlan,
@@ -1198,6 +1199,9 @@ fn scan_free_candidate(d: &Diagram, start: Rect, dir: PlacementDirection) -> Opt
 /// With `precision` on, the returned route is planned with the precision
 /// router so an automatically created successor enters cleanly; with it off,
 /// the classic automatic route is returned and no precision detour is stored.
+/// Kept as a tested positioning heuristic; the creation window now drops the
+/// new element at the pointer, so the interactive UI no longer calls it.
+#[allow(dead_code)]
 pub fn best_aligned_placement(
     d: &Diagram,
     source_id: Id,

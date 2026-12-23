@@ -56,11 +56,14 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
    `io.rs`.
 7. **Portão de qualidade:** antes de considerar qualquer mudança pronta, rode
    `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
-   "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-   `cargo test` e duas capturas reais (`--screenshot` e `--screenshot-presentation`).
+   "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
+   `cargo test --locked` e duas capturas reais (`--screenshot` e `--screenshot-presentation`).
    O instalador também precisa compilar com `scripts\build-installer.ps1`.
+   Leia `SECURITY.md` e mantenha `docs/SECURITY-AUDIT.md` atualizado quando mexer em
+   parsers, arquivos, atualizador, instalador ou workflow.
 8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
    leve (9 dependências diretas; a nona é `zip`, usada para ler os pacotes do Bizagi).
+   As dependências diretas ficam fixadas com `=` nas versões exatas do `Cargo.lock`.
    Se adicionar, fixe a versão no `Cargo.toml`, rode os testes e explique no commit por
    que ela vale o peso.
 9. **Licenças e REA:** não remova `LICENSE` (MIT), `LICENSE-DOCS.md` (CC BY 4.0) nem
@@ -78,7 +81,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 57 testes automáticos
+cargo test                             # 72 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -108,8 +111,10 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
   O modo apresentação segue o tema configurado (a captura oficial usa o escuro, com as
   barras recolhidas).
 - **Documentos que acompanham o código:** `README.md` (guia de quem usa), `CHANGELOG.md`
-  (seção "Não lançado"), este `AGENTS.md` e `docs/ROADMAP.md`. Ao mudar comportamento,
-  atalhos, formatos, contagem de testes ou telas, revise os documentos afetados.
+  (seção "Não lançado"), este `AGENTS.md`, `docs/ROADMAP.md`, `SECURITY.md` (política,
+  modelo de ameaças e proteções) e `docs/SECURITY-AUDIT.md` (achados e correções da
+  auditoria). Ao mudar comportamento, atalhos, formatos, contagem de testes, limites de
+  importação, atualizador ou telas, revise os documentos afetados.
   `THIRD_PARTY_NOTICES.md` é gerado por `scripts\third-party.ps1` e não se edita à mão.
 
 ## 4. Mapa do código (`src/`)
@@ -120,7 +125,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram` (`lane_width` opcional e `lane_width()`), `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
-| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `SourceKind`, `open_any_kind`, `open_any` (só testes), `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
+| `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, limites `MAX_*`, `write_atomic`/`write_atomic_no_backup`, `read_bytes_limited`, `validate_diagram`, `csv_cell`, `save_project`, `load_project`, `SourceKind`, `open_any_kind`, `open_any` (só testes), `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
 | `bizagi.rs` | Leitura de `.bpm` do Bizagi Modeler (ZIP com páginas XPDL 2.2) | `import(path)`, `import_bytes` (testes), `parse_page`, `activity_kind`, `html_to_text` |
 | `canvas.rs` | Quadro: zoom, desenho, interação | `Tool`, `View` (`to_screen`/`to_world`/`fit`/`fit_clean`/`fit_presentation`/`zoom_around`), `DragState`, `canvas::show(app, ui)`, `draw_grid`, `draw_lanes`, `draw_node`, `quick_add_matches` |
 | `backdrop.rs` | Blur real da paleta durante a exclusão | `BackdropBlur::new(gl)`, `BackdropBlur::shape(rect, sigma)` (callback OpenGL; ausente nos testes sem janela) |
@@ -128,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
 | `presentation.rs` | Modo apresentação (quadro somente leitura e barras que entram/saem nas bordas) | `Presentation` (`top_reveal`, `top_bar`, `exit_button`, `fit_button`, `hint_active`), `Presentation::starting`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_chrome` |
-| `updater.rs` | GitHub Releases, download verificado, janela de atualização e instalador silencioso | `Version`, `ReleaseInfo`, `parse_version`, `release_from_json`, `Sha256`, `fetch_latest_release`, `download_installer`, `run_installer`, `open_release_page`, `Updater` (`auto_tick`, `start_check`, `start_download`, `poll`, `ui`), `UpdateAction`, `Phase` |
+| `updater.rs` | GitHub Releases, download verificado, janela de atualização e instalador silencioso | `Version`, `ReleaseInfo`, `parse_version`, `release_from_json`, `asset_url_matches`, `Sha256`, `fetch_latest_release`, `prepare_download_dir`, `download_installer`, `verify_installer`, `run_installer`, `open_release_page`, `Updater` (`auto_tick`, `start_check`, `start_download`, `poll`, `ui`), `UpdateAction`, `Phase` |
 | `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `blend_rgb`, `light_node_fill`, `light_node_tint_applies`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
@@ -211,8 +216,13 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
   Bizagi é reconhecido pelo conteúdo, não pela extensão. `open_any` é só um atalho de
   teste. Em `App::open_path`, só `SourceKind::Native` guarda o caminho em `Doc.path`;
   importados abrem com `path = None` para que Ctrl+S nunca sobrescreva o original.
-- `write_atomic` copia o arquivo existente para `nome.ext.bak`, grava em `nome.ext.tmp`
-  e renomeia por cima. Use-o em toda gravação de arquivo do usuário.
+- `write_atomic` copia o arquivo existente para `nome.ext.bak` por um temporário
+  exclusivo, grava o novo conteúdo num temporário aleatório criado com `create_new` e
+  renomeia por cima. `write_atomic_no_backup` faz o mesmo sem `.bak` (config/autosave).
+  Use-o em toda gravação de arquivo do usuário. Os arquivos lidos de disco passam por
+  `read_bytes_limited` e os diagramas por `validate_diagram` (limites em `MAX_*`: 64 MiB
+  projeto/autosave, 16 MiB BPMN, 1 MiB config, 2.000 nós, 3.000 fluxos, 500 raias, 512
+  waypoints, coordenadas ±1.000.000, IDs únicos e `next_id` normalizado).
 - Projetos `.gflow`/`.fluxo` abertos continuam associados ao caminho antigo; ao salvar, o
   conteúdo passa a ser gravado no formato novo (`gutoflow-modeler`) no mesmo arquivo.
 - **Se mudar a estrutura do `Diagram`**, adicione `#[serde(default)]` nos campos novos,
@@ -323,11 +333,17 @@ abas estão salvas.
     elementos, bolinhas de conexão criam setas, minimapa no canto inferior direito.
   - Clique simples em um elemento com a ferramenta Selecionar abre a janela **Criar a
     partir de** (`quick_next`) com `routing::successor_kinds()` (11 tipos; nunca oferece
-    um novo evento de início). Escolher um tipo chama `App::create_successor`: usa
-    `routing::best_aligned_placement` (mesma linha de centro, dentro de uma raia quando
-    couber, livre; com rota de precisão somente se `precision` estiver ligada, senão rota
-    automática) e cria elemento + seta num único passo de desfazer. Arrastar em vez de
-    clicar fecha a janela e inicia o movimento normal.
+    um novo evento de início). A janela tem um aviso curto: **arraste** um tipo para o
+    ponto desejado do quadro; um clique simples não cria nada. `quick_next_popup` inicia
+    `DragState::NewSuccessor { doc, source, kind, cursor, preview }` e fecha a janela.
+    `app::successor_preview` monta uma cópia provisória do diagrama com o elemento na
+    posição do ponteiro (com o encaixe de grade, se ligado), a seta de origem e as
+    rotas de Precisão do instante; o canvas desenha esse fantasma e a seta. Soltar
+    dentro do quadro chama `App::commit_successor_preview` (um passo de desfazer, mesmo
+    com eventuais desvios de Precisão); soltar fora, Esc ou trocar de apresentação
+    descarta a prévia sem alterar o diagrama. `routing::best_aligned_placement` ficou
+    só como heurística testada (marcada `allow(dead_code)`); a interface não a chama
+    mais.
   - Arrastar elementos até `palette_rect` ativa `palette_drop_active`: `overlays.rs` cobre
     a paleta com blur real (`backdrop.rs`, downsample 2× + box blur) ou véu fosco de
     reserva sem GL, e o cartão vermelho **"Solte aqui para deletar"**. Soltar ali remove os
@@ -348,9 +364,16 @@ abas estão salvas.
     exportação limpa. `Diagram::apply_precision_routes`/`routing::reroute_for_precision`
     recalcula somente setas envolvidas em conflito quando `precision` é ligada, ao abrir
     um diagrama com ela já ligada e depois de mover, posicionar ou duplicar elementos;
-    ativar pelo botão vira um passo de desfazer. Novas conexões usam `add_routed_flow`
-    com `precision`. Desligar não desfaz rotas já calculadas, mas oculta os alertas e
-    devolve as setas novas à rota automática.
+    ativar pelo botão vira um passo de desfazer. **Durante o arraste** e com Precisão
+    ligada, o canvas refaz as rotas a cada quadro a partir da `snapshot` do início do
+    movimento com os nós móveis na posição atual (`apply_precision_routes`), e o
+    `successor_preview` refaz a seta do novo elemento mais as setas existentes afetadas;
+    os marcadores desenhados usam `preview.overlaps`. Fora do arraste ou com Precisão
+    desligada nada disso roda por quadro. O A* é uma melhor tentativa: quando não há rota
+    livre ele devolve a melhor encontrada e o **!** continua indicando o cruzamento
+    inevitável. Novas conexões usam `add_routed_flow` com `precision`. Desligar não
+    desfaz rotas já calculadas, mas oculta os alertas e devolve as setas novas à rota
+    automática.
   - Durante `DragState::Move`, `routing::magnetic_alignment` encaixa centro/bordas na régua
     e `routing::alignment_guides` fornece as linhas tracejadas âmbar.
   - O rótulo da conexão (ex.: "Sim"/"Não") é desenhado no ponto médio da linha
@@ -399,9 +422,10 @@ abas estão salvas.
   registra o desinstalador. O `[Code]` remove `.bpm` ao desinstalar apenas se o valor
   ainda for o nosso ProgID. O `.iss` deve ficar **somente em ASCII** (Inno lê scripts
   sem BOM como ANSI); `before-install.txt` precisa de **UTF-8 com BOM**. O instalador
-  inclui o `.exe`, `gutoflow.ico`, README, CHANGELOG, licenças, AGENTS, `docs\*.png` e
-  `docs\ROADMAP.md`. Saída: `dist\installer\GutoFlow-Modeler-Setup-<versão>.exe` e
-  `SHA256SUMS.txt` (formato `sha256  nome.exe`, ASCII, uma linha).
+  inclui o `.exe`, `gutoflow.ico`, README, CHANGELOG, licenças, AGENTS, `SECURITY.md`,
+  `docs\*.png`, `docs\ROADMAP.md` e `docs\SECURITY-AUDIT.md`. Saída:
+  `dist\installer\GutoFlow-Modeler-Setup-<versão>.exe` e `SHA256SUMS.txt` (formato
+  `sha256  nome.exe`, ASCII, uma linha).
 - **Nomes acoplados:** o atualizador procura `GutoFlow-Modeler-Setup-<versão>.exe` e
   `SHA256SUMS.txt` entre os assets da release. Se mudar qualquer um dos nomes, mude
   `INSTALLER_PREFIX`/`CHECKSUMS_NAME` em `updater.rs`, o `.iss`, o workflow e o
@@ -421,44 +445,55 @@ abas estão salvas.
   retorna cedo se já está baixando/checando/`Ready`; checar de novo com resultado antigo
   só reabre a janela.
 - **Protocolo e segurança:** as únicas URLs aceitas são as constantes oficiais
-  (`RELEASES_PAGE`, `LATEST_RELEASE_API`) ou `browser_download_url` que comece por
-  `https://github.com/ItsGlutos/gutoflow-modeler/releases/download/`. `release_from_json`
-  rejeita rascunho/pré-lançamento, tag fora de `vX.Y.Z` e URL de página de outro
-  repositório. O download usa HTTPS (WinHTTP no Windows; em outros sistemas a função
-  devolve instrução para abrir o GitHub), tamanho máximo de 512 MiB, arquivo `.part`,
-  `Sha256` próprio e só renomeia para o destino depois de comparar a soma com o
-  `SHA256SUMS.txt`. Em erro o `.part` é apagado. O destino é
-  `%TEMP%\GutoFlowModeler\updates\<nome do asset>`. `Sha256` tem vetores de teste
-  conhecidos; não troque por lógica sem teste.
+  (`RELEASES_PAGE`, `LATEST_RELEASE_API`), a página `/releases/tag/<tag>` e assets em
+  `/releases/download/<tag>/<nome>`. `release_from_json` rejeita rascunho/pré-lançamento,
+  tag fora de `vX.Y.Z`, URL de outro repositório, hosts/URLs com caracteres perigosos e
+  assets duplicados; exige o instalador exato `GutoFlow-Modeler-Setup-<versão>.exe`, sem
+  fallback para outra versão. O download usa HTTPS (WinHTTP no Windows; em outros
+  sistemas a função devolve instrução para abrir o GitHub), política de redirecionamento
+  que proíbe HTTPS→HTTP, verificação da URL final (`WINHTTP_OPTION_URL = 34`, host oficial
+  ou `*.githubusercontent.com`), tamanho máximo de 512 MiB, pasta exclusiva e
+  imprevisível dentro de `%TEMP%\GutoFlowModeler\updates`, `.part` criado com
+  `create_new`, `Sha256` próprio e só renomeia depois de comparar com o `SHA256SUMS.txt`.
+  `Phase::Ready` guarda o SHA-256 e `verify_installer` recalcula o hash e recusa links
+  imediatamente antes do `spawn`. Em erro o `.part` e a pasta da execução são apagados.
+  `Sha256` tem vetores de teste conhecidos; não troque por lógica sem teste. O instalador
+  continua sem assinatura Authenticode (risco residual em `SECURITY.md`).
 - **Fluxo de download e instalação:** `start_download` só aceita `Phase::Available` ou
   `Phase::Error { release: Some(_) }`, e só na UI com `install_block_reason() == None`
   (Windows, com instalador e checksums presentes). O worker manda `Progress` (limitado a
-  ~1 a cada 120 ms) e `Downloaded`; o worker chama `ctx.request_repaint()`, não há
-  repintura contínua. Fechar a janela durante o download só a oculta; ao terminar ela
-  reabre. Fechar durante a checagem descarta o resultado (`rx = None`). O estado `Ready`
-  guarda o caminho verificado. A janela recebe `dirty_docs`; com documentos sujos o botão
-  vira **Salvar tudo e atualizar** (`UpdateAction::SaveAndInstall`), e
-  `App::install_update` salva cada aba suja via `save_active(false)` e **aborta se
-  qualquer uma continuar suja** (diálogo cancelado). Só depois de `run_installer(path)`
-  retornar `Ok` é que `updater.installing()` limpa o estado, `allow_close = true` e o app
-  envia `ViewportCommand::Close`. Se o `spawn` falhar, `fail_install` volta para `Error`
-  com a release preservada e a janela continua aberta. Não instale nada antes de salvar
-  ou sem o clique explícito.
+  ~1 a cada 120 ms) e `Downloaded` (caminho + SHA-256); o worker chama
+  `ctx.request_repaint()`, não há repintura contínua. Fechar a janela durante o download
+  só a oculta; ao terminar ela reabre. Fechar durante a checagem descarta o resultado
+  (`rx = None`). O estado `Ready` guarda o caminho verificado e o hash. A janela recebe
+  `dirty_docs`; com documentos sujos o botão vira **Salvar tudo e atualizar**
+  (`UpdateAction::SaveAndInstall(path, sha256)`), e `App::install_update` salva cada aba
+  suja via `save_active(false)` e **aborta se qualquer uma continuar suja** (diálogo
+  cancelado). Só depois de `run_installer(path, sha256)` retornar `Ok` é que
+  `updater.installing()` limpa o estado, `allow_close = true` e o app envia
+  `ViewportCommand::Close`. Se o `spawn` falhar, `fail_install` volta para `Error` com a
+  release preservada e a janela continua aberta. Não instale nada antes de salvar ou sem
+  o clique explícito.
 - **Config persistida:** `io::Config` ganhou `check_updates` (padrão `true`) e
   `last_update_check` (Unix time, padrão 0). `persist_config` grava ambos a partir de
   `App.updater`. A caixa **Verificar atualizações automaticamente ao abrir** na janela
   altera `updater.auto_check` e devolve `PreferencesChanged`; o app persiste. Qualquer
   literal de `io::Config` em testes precisa dos dois campos novos.
 - **Publicação:** `.github/workflows/release.yml` roda em `windows-latest` para tags
-  `v*` e para `workflow_dispatch`. Etapas: conferir tag × `Cargo.toml` (tag `v0.4.0` ↔
-  versão `0.4.0`), `scripts\check.ps1 -SkipScreenshots` (o runner não tem OpenGL 2.0;
-  as capturas continuam obrigatórias no portão local), `scripts\build-installer.ps1`, notas via
-  `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do artefato
-  (instalador, checksums, notas) e job `publish` em `ubuntu-latest` com
-  `GH_TOKEN=${{ github.token }}`, `gh release create` ou `edit` + `upload --clobber` para
-  reexecuções. Em `workflow_dispatch` o job `publish` é pulado. O instalador **não é
-  assinado**; não faça a UI prometer assinatura. Se um dia houver certificado, adicione
-  `SignTool` ao `.iss` e documente.
+  `v*` e para `workflow_dispatch`, com `permissions: contents: read` no topo e
+  `contents: write` só no job `publish`. Actions fixadas por SHA (`checkout`,
+  `upload-artifact`, `download-artifact`), checkout de build com
+  `persist-credentials: false`, tag passada por `env` (`RELEASE_TAG`) em vez de
+  interpolada no script, publicação apenas em `push` de tag `v*`, `sha256sum -c` antes
+  do upload e Inno Setup fixado em `6.7.1` no fallback do Chocolatey. Etapas: conferir
+  tag × `Cargo.toml`, `scripts\check.ps1 -SkipScreenshots` (o runner não tem OpenGL 2.0;
+  as capturas continuam obrigatórias no portão local), `scripts\build-installer.ps1`,
+  notas via `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do
+  artefato (instalador, checksums, notas) e job `publish` em `ubuntu-latest` sem checkout
+  do código, com `GH_TOKEN=${{ github.token }}`, `gh release create` ou `edit` +
+  `upload --clobber` para reexecuções. Em `workflow_dispatch` o job `publish` é pulado.
+  O instalador **não é assinado**; não faça a UI prometer assinatura. Se um dia houver
+  certificado, adicione `SignTool` ao `.iss` e a verificação de assinatura no atualizador.
 - **Ícone e ícone do `.exe`:** `scripts\make-icon.ps1` desenha `installer\gutoflow.ico`
   com System.Drawing a partir do logotipo procedural (7 tamanhos, PNGs embutidos). O
   atalho/associação usa esse `.ico` porque o `.exe` ainda não tem recurso de ícone
@@ -473,16 +508,22 @@ abas estão salvas.
 ## 7. Desempenho — o que já está feito e o que preservar
 
 - Culling no quadro; desenho simplificado em zoom baixo e no Modo turbo.
-- `validate()` roda uma vez por quadro em `App::frame`; `Diagram::overlaps()` só roda
-  quando `precision` está ligada (com ela desligada `App.overlaps` fica vazio) e o
-  roteamento visual (`flow_points`) é O(nós + fluxos). A checagem de sobreposições é
+- `validate()` roda uma vez por quadro em `App::frame`; a contagem de entradas/saídas usa
+  `HashMap` (`O(nós + fluxos)`). `Diagram::overlaps()` só roda quando `precision` está
+  ligada (com ela desligada `App.overlaps` fica vazio) e o roteamento visual
+  (`flow_points`) é O(nós + fluxos). A checagem de sobreposições é
   O(fluxos² × segmentos + fluxos × nós) por quadro, mas o teste de carga de 600 elementos
-  e 599 conexões segue bem abaixo do limite de 120 ms por quadro headless.
-- `routing::precision_route`/`reroute_for_precision` só rodam ao criar uma conexão,
-  posicionar um sucessor, ligar a Precisão ou após edições que mudam a geometria — nunca
-  por quadro. Usa A* numa grade de Hanan formada pelas bordas expandidas
-  (`ROUTE_CLEARANCE = 24`) e stubs das portas, com penalidade alta para cruzar setas
-  existentes perpendicularmente.
+  e 599 conexões segue bem abaixo do limite de 120 ms por quadro headless. A grade usa
+  `grid_lines` com no máximo 600 linhas por eixo e ignora intervalos não finitos.
+- `routing::precision_route`/`reroute_for_precision` rodam ao criar uma conexão,
+  posicionar um elemento, ligar a Precisão, após edições que mudam a geometria e — por
+  pedido explícito de tempo real — a cada quadro enquanto houver arraste com Precisão
+  ligada (`DragState::Move` ou `NewSuccessor`). Fora do arraste não rodam por quadro.
+  Usa A* numa grade de Hanan formada pelas bordas expandidas (`ROUTE_CLEARANCE = 24`) e
+  stubs das portas, com penalidade alta para cruzar setas existentes. O arraste com
+  Precisão é uma exceção deliberada de custo; o teste de carga usa Precisão desligada.
+  No arquivo real de fretes (57 nós, 55 fluxos), uma chamada de `apply_precision_routes`
+  ficou em torno de 3 ms em build de teste.
 - O blur da paleta só é calculado enquanto `palette_drop_active`; lê apenas a região da
   paleta, reduz para metade da resolução e aplica `image::imageops::fast_blur`, subindo
   de volta com filtro linear. Sem contexto GL (testes headless), o overlay usa véu fosco.
@@ -496,42 +537,53 @@ abas estão salvas.
 
 ## 8. Testes
 
-- `src/io.rs::tests` (7 testes): ida e volta do projeto `.bpm` (incluindo `.bak`,
+- `src/io.rs::tests` (12 testes): ida e volta do projeto `.bpm` (incluindo `.bak`,
   rotas ajustadas e fallback por conteúdo) e exportação `.gflow` reabrindo, rotas
   personalizadas via `.bpm` e DI do BPMN, compatibilidade com
   `.gflow`/`.fluxo`/config/autosave antigos e rejeição de formatos desconhecidos,
   BPMN 2.0 válido e ida e volta, SVG/CSV/BPMN externo/arquivos inválidos, JPEG real e
-  PDF com objetos/offsets válidos, validação de regras.
+  PDF com objetos/offsets válidos, validação de regras, limites/validação de documentos
+  hostis (geometria não finita, 1e38, IDs duplicados, excesso de nós/waypoints, config
+  grande, versão futura), neutralização de fórmulas no CSV, DTD/geometria não finita no
+  BPMN, caracteres inválidos em XML e escrita atômica de config sem `.bak`/`.tmp`.
 - `src/routing.rs::tests` (10 testes): expansão ortogonal após mover elementos, arraste
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
-- `src/bizagi.rs::tests` (4 testes): leitura de um pacote XPDL 2.2 sintético (raias,
+- `src/bizagi.rs::tests` (5 testes): leitura de um pacote XPDL 2.2 sintético (raias,
   geometria relativa à origem, tipos de atividade, decisões exclusiva/paralela,
   subprocesso, anotação, descrição HTML, rótulos e trajetos), escolha da página com mais
-  elementos, rejeição de ZIP/XML inválidos, conversão de HTML em texto simples e
+  elementos, rejeição de ZIP/XML inválidos, conversão de HTML em texto simples,
   abertura de `.bpm` do Bizagi pelo conteúdo com gravação/reabertura nativa, SVG e BPMN
-  preservando `lane_width`. Nenhum teste acessa a rede nem o arquivo real da pessoa.
-- `src/updater.rs::tests` (12 testes): leitura e comparação de versões `vX.Y.Z`, leitura
+  preservando `lane_width` e rejeição de excesso de entradas internas/DTD. Nenhum teste
+  acessa a rede nem o arquivo real da pessoa.
+- `src/updater.rs::tests` (16 testes): leitura e comparação de versões `vX.Y.Z`, leitura
   do JSON do GitHub Releases e escolha de instalador/checksums, rejeição de URL de outro
   repositório/pré-lançamento/asset externo, release sem instalador, parser do
   `SHA256SUMS.txt`, vetores conhecidos e streaming do SHA-256, notas em texto legível,
   transições de `Updater` (checagem automática × manual, erros, progresso, conclusão),
-  rejeição de nomes de asset com caminho sem tocar no disco, e renderização da janela em
+  rejeição de nomes de asset com caminho sem tocar no disco, renderização da janela em
   todos os estados sem clique (nenhuma ação é disparada sozinha) e transição
   `Available → Downloading → Ready` no mesmo contexto egui — o teste pegou um NaN no
   layout causado por `ProgressBar::desired_width(f32::INFINITY)`; use uma largura
-  finita (`ui.available_width()`). Nenhum desses testes acessa a rede.
+  finita (`ui.available_width()`). Os testes de segurança cobrem validação estrita de
+  URLs/tags/nomes, rejeição de versão errada/checksum duplicado, diretório de download
+  exclusivo dentro de `%TEMP%` e reverificação do SHA-256 antes de executar. Nenhum
+  desses testes acessa a rede.
   `src/main.rs::tests` (1 teste) cobre o argumento posicional que o instalador usa para
   abrir `.bpm` por duplo clique.
-- `src/tests.rs` (23 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/canvas.rs::tests` (2 testes): `grid_lines` limitado para intervalos extremos/não
+  finitos sem laço infinito e `View` que rejeita geometria não finita.
+- `src/app.rs::tests` (1 teste): `safe_file_stem` contra separadores, caracteres
+  reservados/controle, nomes de dispositivo, vazio e tamanho excessivo.
+- `src/tests.rs` (25 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
     exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
     validação; fechar com alterações não salvas;
-  - janela de criação + tile + alinhamento + seta + undo; janela de criação perto da
-    borda direita, presa ao quadro e fechada com Esc; exclusão por arraste à paleta com
-    estado de alvo; arraste de trecho da seta;
+  - janela de criação + arraste do tipo até o quadro + soltar no ponto + desfazer;
+    janela de criação perto da borda direita, presa ao quadro e fechada com Esc;
+    exclusão por arraste à paleta com estado de alvo; arraste de trecho da seta;
   - Precisão desligada ocultando alertas e usando rota automática; ativação replanejando
     setas existentes com desfazer; exemplo embutido replanejado ao ligar a Precisão;
     abertura com Precisão já ligada; ímã de alinhamento com guias;
@@ -540,13 +592,17 @@ abas estão salvas.
   - modo apresentação: somente leitura, atalhos bloqueados, barras que entram/saem nas
     bordas, saída por ESC, aviso renovado, fechamento com trabalho não salvo e rollback de
     arraste interrompido;
+  - criar a partir de: arrastar um tipo da janela até o ponto desejado (clique simples não
+    cria), fantasma e seta ao vivo, soltar dentro/fora do quadro, um único desfazer, e
+    Precisão replanejando ao vivo a seta nova e as setas existentes durante o arraste;
   - teste de carga (`large_diagram`).
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **57 testes** (7 de `io.rs`, 10 de `routing.rs`, 23 de `tests.rs`,
-  12 de `updater.rs`, 4 de `bizagi.rs` e 1 de `main.rs`). Os literais de `io::Config` no `Harness` e em
-  `tests.rs` usam `check_updates: false` e `last_update_check: 0`.
+  roteiro). Total: **72 testes** (12 de `io.rs`, 10 de `routing.rs`, 25 de `tests.rs`,
+  16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de
+  `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
+  `check_updates: false` e `last_update_check: 0`.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
   mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.

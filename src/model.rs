@@ -386,7 +386,9 @@ impl Diagram {
 
     pub fn alloc_id(&mut self) -> Id {
         let id = self.next_id;
-        self.next_id += 1;
+        // Loaded documents are normalized so `next_id` is always free, but keep
+        // allocation panic-free even if a future caller builds an extreme ID.
+        self.next_id = self.next_id.saturating_add(1);
         id
     }
 
@@ -630,6 +632,16 @@ impl Diagram {
             .iter()
             .filter(|n| n.kind == NodeKind::EndEvent)
             .collect();
+        // Count connections once instead of rescanning every flow for every
+        // node: imports are capped, but validation still runs every frame.
+        let mut incoming_count: std::collections::HashMap<Id, usize> =
+            std::collections::HashMap::new();
+        let mut outgoing_count: std::collections::HashMap<Id, usize> =
+            std::collections::HashMap::new();
+        for f in &self.flows {
+            *outgoing_count.entry(f.from).or_default() += 1;
+            *incoming_count.entry(f.to).or_default() += 1;
+        }
 
         if starts.is_empty() {
             issues.push(Issue::error("O processo não tem evento de início."));
@@ -647,8 +659,8 @@ impl Diagram {
             if n.kind == NodeKind::TextNote {
                 continue;
             }
-            let incoming = self.flows.iter().filter(|f| f.to == n.id).count();
-            let outgoing = self.flows.iter().filter(|f| f.from == n.id).count();
+            let incoming = incoming_count.get(&n.id).copied().unwrap_or(0);
+            let outgoing = outgoing_count.get(&n.id).copied().unwrap_or(0);
             if n.kind != NodeKind::StartEvent && incoming == 0 && self.nodes.len() > 1 {
                 issues.push(
                     Issue::warning(format!("«{}» não recebe nenhuma conexão.", display_name(n)))

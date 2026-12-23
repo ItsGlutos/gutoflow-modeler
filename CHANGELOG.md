@@ -6,9 +6,53 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-### Adicionado
+### Segurança
 
-- Nada ainda.
+- **Auditoria de segurança pesada (23/12/2026):** revisão independente com agente
+  hacker ético somente leitura e correções aplicadas. Documento completo em
+  `SECURITY.md` e achados/correções em `docs/SECURITY-AUDIT.md`.
+- **Importação de documentos hostis:** limites de bytes e de estrutura (projeto/autosave
+  64 MiB, BPMN 16 MiB, config 1 MiB, 2.000 elementos, 3.000 conexões, 500 raias, 512
+  waypoints), XML sem DTD e com limite de nós, limites por página/total no Bizagi e
+  validação de geometria finita, IDs únicos e `next_id` normalizado. A grade do quadro
+  não entra mais em laço infinito com coordenadas extremas e a validação ficou O(nós +
+  fluxos).
+- **Exportação CSV:** fórmulas de planilha iniciadas por `=`, `+`, `-` ou `@` são
+  neutralizadas com prefixo `'`; quebras de linha e aspas são tratadas. SVG/BPMN
+  substituem caracteres de controle inválidos em XML.
+- **Atualizador:** instalador exato da versão anunciada (sem fallback para outra versão),
+  URL de release/download/asset estrita, checksums sem duplicatas, HTTPS sem downgrade
+  para HTTP, verificação da URL final em hosts oficiais do GitHub, pasta de download
+  exclusiva/imprevisível, `.part` com `create_new` e reverificação do SHA-256 antes de
+  executar. `rundll32.exe` é chamado por caminho absoluto.
+- **Gravação de arquivos:** temporários exclusivos e aleatórios (`create_new`) para
+  projetos, backups, config e autosave; backup sem seguir links; `APPDATA` ausente não
+  cai mais no diretório atual; nomes sugeridos de Salvar cópia/exportações são
+  sanitizados.
+- **Workflow de release:** permissões mínimas por job, actions fixadas por SHA, checkout
+  de build sem credenciais persistidas, tag via ambiente, publicação apenas em push de
+  tag `v*`, conferência de SHA-256 antes de publicar e Inno Setup fixado em 6.7.1 no
+  fallback do Chocolatey.
+- **Dependências:** versões diretas fixadas com `=` nas versões do `Cargo.lock`,
+  `scripts\check.ps1` com `--locked` e `overflow-checks` no perfil de release.
+- **Riscos residuais documentados:** instalador ainda sem assinatura digital
+  independente (Authenticode/assinatura destacada) e autosave ainda guarda só a aba
+  ativa; veja `SECURITY.md`.
+
+### Alterado
+
+- **Criar a partir de um elemento arrastando até o ponto desejado:** a janela que abre
+  ao clicar em um elemento não coloca mais o próximo elemento automaticamente. Escolha
+  um tipo e arraste-o da janela até o quadro: um fantasma do elemento acompanha o
+  ponteiro, com a seta partindo do elemento de origem. Soltar cria o elemento e a
+  conexão no ponto escolhido, dentro da raia correspondente; um clique simples ou
+  soltar fora do quadro não cria nada.
+- **Setas em tempo real durante o arraste:** a seta do novo elemento é recalculada a
+  cada movimento do ponteiro. Com **Precisão** ligada, ela tenta desviar dos elementos
+  e das outras setas, e as setas já existentes também são replanejadas ao vivo quando
+  o elemento arrastado (novo ou existente) passa a atrapalhá-las. Quando não há rota
+  livre possível, o GutoFlow mantém a melhor rota disponível e mostra os avisos de
+  cruzamento; ao soltar, o resultado é um único passo de desfazer.
 
 ## [0.4.0] — 23/12/2026
 

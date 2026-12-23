@@ -40,11 +40,11 @@ function Invoke-Step {
 }
 
 Invoke-Step "Formatação (cargo fmt --check)" { cargo fmt --check }
-Invoke-Step "Análise estática (cargo clippy --all-targets -- -D warnings)" {
-    cargo clippy --all-targets --quiet -- -D warnings
+Invoke-Step "Análise estática (cargo clippy --all-targets --locked -- -D warnings)" {
+    cargo clippy --locked --all-targets --quiet -- -D warnings
 }
-Invoke-Step "Testes (cargo test)" { cargo test --quiet }
-Invoke-Step "Compilação (cargo build)" { cargo build --quiet }
+Invoke-Step "Testes (cargo test --locked)" { cargo test --locked --quiet }
+Invoke-Step "Compilação (cargo build --locked)" { cargo build --locked --quiet }
 
 if ($SkipScreenshots) {
     Write-Host "Capturas de tela puladas (-SkipScreenshots): este ambiente não tem OpenGL 2.0."

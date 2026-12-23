@@ -9,11 +9,13 @@ use eframe::egui::{self, Align2, Context, RichText};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, Hash, Hasher};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const RELEASES_PAGE: &str = "https://github.com/ItsGlutos/gutoflow-modeler/releases";
 pub const LATEST_RELEASE_API: &str =
@@ -25,7 +27,9 @@ pub const CHECK_INTERVAL_SECONDS: i64 = 24 * 60 * 60;
 const MAX_RELEASE_JSON: usize = 512 * 1024;
 const MAX_CHECKSUMS_BYTES: usize = 128 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_URL_CHARS: usize = 2_048;
 const USER_AGENT: &str = concat!("GutoFlow-Modeler/", env!("CARGO_PKG_VERSION"));
+static UPDATE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
@@ -127,13 +131,98 @@ struct GitHubAsset {
     size: u64,
 }
 
+fn plain_url(url: &str) -> bool {
+    !url.is_empty()
+        && url.len() <= MAX_URL_CHARS
+        && url.is_ascii()
+        && !url.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '"' | '\\' | '<' | '>' | '^' | '`' | '{' | '|' | '}')
+        })
+}
+
+fn safe_url_suffix(rest: &str) -> bool {
+    !rest.is_empty()
+        && !rest.contains(['?', '#'])
+        && rest
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+}
+
+fn official_release_url(url: &str) -> bool {
+    const PREFIX: &str = "https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/";
+    let Some(tag) = url.strip_prefix(PREFIX) else {
+        return false;
+    };
+    plain_url(url)
+        && !tag.is_empty()
+        && tag.len() <= 128
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
 fn official_download_url(url: &str) -> bool {
-    url.starts_with("https://github.com/ItsGlutos/gutoflow-modeler/releases/download/")
+    const PREFIX: &str = "https://github.com/ItsGlutos/gutoflow-modeler/releases/download/";
+    let Some(rest) = url.strip_prefix(PREFIX) else {
+        return false;
+    };
+    plain_url(url) && safe_url_suffix(rest) && rest.split('/').count() >= 2
+}
+
+fn asset_url_matches(url: &str, tag: &str, name: &str) -> bool {
+    const PREFIX: &str = "https://github.com/ItsGlutos/gutoflow-modeler/releases/download/";
+    let Some(rest) = url.strip_prefix(PREFIX) else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    let (Some(url_tag), Some(url_name), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    official_download_url(url) && url_tag == tag && url_name == name
 }
 
 fn safe_file_name(name: &str) -> Option<String> {
-    let base = name.rsplit(['/', '\\']).next()?.trim();
-    if base.is_empty() || base == "." || base == ".." || base.contains('\0') || base.contains(':') {
+    let base = name.trim();
+    if base.is_empty()
+        || base == "."
+        || base == ".."
+        || base.starts_with(' ')
+        || base.ends_with(['.', ' '])
+        || base.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+        })
+    {
+        return None;
+    }
+    let stem = base.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if reserved {
         return None;
     }
     Some(base.to_string())
@@ -152,40 +241,37 @@ pub fn release_from_json(json: &str) -> Result<ReleaseInfo, String> {
     let version = parse_version(&tag)
         .ok_or_else(|| "A tag da versão mais recente não segue o formato vX.Y.Z.".to_string())?;
     let page_url = raw.html_url.trim().to_string();
-    if !page_url.starts_with(&format!("{RELEASES_PAGE}/")) {
+    if page_url != format!("{RELEASES_PAGE}/tag/{tag}") || !official_release_url(&page_url) {
         return Err("O endereço da versão recebida não é do repositório oficial.".to_string());
     }
 
-    let assets: Vec<Asset> = raw
-        .assets
-        .into_iter()
-        .filter_map(|a| {
-            let name = safe_file_name(&a.name)?;
-            if !official_download_url(&a.browser_download_url) {
-                return None;
-            }
-            Some(Asset {
-                name,
-                url: a.browser_download_url,
-                size: a.size,
-            })
-        })
-        .collect();
+    let mut assets: Vec<Asset> = Vec::new();
+    for a in raw.assets {
+        let Some(name) = safe_file_name(&a.name) else {
+            continue;
+        };
+        if !asset_url_matches(&a.browser_download_url, &tag, &name) {
+            continue;
+        }
+        if assets
+            .iter()
+            .any(|existing: &Asset| existing.name.eq_ignore_ascii_case(&name))
+        {
+            return Err("O GitHub listou um arquivo de atualização duplicado.".to_string());
+        }
+        assets.push(Asset {
+            name,
+            url: a.browser_download_url,
+            size: a.size,
+        });
+    }
 
+    // Only the exact installer for this release tag is accepted: picking any
+    // similarly named .exe could install a different version than advertised.
     let exact = format!("{INSTALLER_PREFIX}{version}.exe").to_ascii_lowercase();
     let installer = assets
         .iter()
         .find(|a| a.name.to_ascii_lowercase() == exact)
-        .or_else(|| {
-            assets
-                .iter()
-                .filter(|a| {
-                    let name = a.name.to_ascii_lowercase();
-                    name.starts_with(&INSTALLER_PREFIX.to_ascii_lowercase())
-                        && name.ends_with(".exe")
-                })
-                .max_by(|a, b| a.name.cmp(&b.name))
-        })
         .cloned();
     let checksums = assets
         .iter()
@@ -218,10 +304,10 @@ pub fn release_from_json(json: &str) -> Result<ReleaseInfo, String> {
 /// Returns the hash for `file_name` from a GNU-style `sha256sum` file.
 pub fn expected_checksum(text: &str, file_name: &str) -> Option<String> {
     let wanted = safe_file_name(file_name)?.to_ascii_lowercase();
-    checksums_from_text(text).get(&wanted).cloned()
+    checksums_from_text(text)?.get(&wanted).cloned()
 }
 
-fn checksums_from_text(text: &str) -> BTreeMap<String, String> {
+fn checksums_from_text(text: &str) -> Option<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
     for raw_line in text.trim_start_matches('\u{feff}').lines() {
         let line = raw_line.trim();
@@ -239,9 +325,15 @@ fn checksums_from_text(text: &str) -> BTreeMap<String, String> {
         let Some(name) = safe_file_name(name.trim_start_matches('*')) else {
             continue;
         };
-        result.insert(name.to_ascii_lowercase(), hash.to_ascii_lowercase());
+        let key = name.to_ascii_lowercase();
+        // Duplicate entries are ambiguous; fail closed instead of letting the
+        // last line silently replace the first.
+        if result.contains_key(&key) {
+            return None;
+        }
+        result.insert(key, hash.to_ascii_lowercase());
     }
-    result
+    Some(result)
 }
 
 fn checksum_matches(expected: &str, actual: &str) -> bool {
@@ -409,7 +501,10 @@ mod http {
     const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
     const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
     const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
-    const WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS: u32 = 2;
+    // WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP (default).
+    const WINHTTP_OPTION_REDIRECT_POLICY_DEFAULT: u32 = 1;
+    // WINHTTP_OPTION_URL is 34 (91 is MAX_RESPONSE_HEADER_SIZE).
+    const WINHTTP_OPTION_URL: u32 = 34;
     const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
     const WINHTTP_QUERY_CONTENT_LENGTH: u32 = 5;
     const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
@@ -447,6 +542,13 @@ mod http {
             option: u32,
             buffer: *mut c_void,
             length: u32,
+        ) -> i32;
+        #[link_name = "WinHttpQueryOption"]
+        fn win_http_query_option(
+            handle: RawHandle,
+            option: u32,
+            buffer: *mut c_void,
+            length: *mut u32,
         ) -> i32;
         #[link_name = "WinHttpSetTimeouts"]
         fn win_http_set_timeouts(
@@ -557,17 +659,58 @@ mod http {
             None => (authority, 443),
         };
         if host.is_empty()
+            || host.len() > 253
+            || host.starts_with(['.', '-'])
+            || host.ends_with(['.', '-'])
+            || host.contains("..")
             || !host
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
         {
             return Err("O endereço de atualização é inválido.".to_string());
         }
+        if port != 443 || path.split('/').any(|segment| segment == "..") {
+            return Err("O endereço de atualização é inválido.".to_string());
+        }
         Ok(HttpsUrl {
-            host: host.to_string(),
+            host: host.to_ascii_lowercase(),
             port,
             path: path.to_string(),
         })
+    }
+
+    fn host_allowed(host: &str) -> bool {
+        host == "github.com" || host == "api.github.com" || host.ends_with(".githubusercontent.com")
+    }
+
+    fn verify_final_url(request: &OwnedHandle) -> Result<(), String> {
+        let mut buffer = vec![0u16; 8_192];
+        let mut length = (buffer.len() * 2) as u32;
+        // SAFETY: request is live and buffer is valid for `length` bytes.
+        if unsafe {
+            win_http_query_option(
+                request.0,
+                WINHTTP_OPTION_URL,
+                buffer.as_mut_ptr().cast::<c_void>(),
+                &mut length,
+            )
+        } == 0
+        {
+            return Err(win_error("confirmar o endereço final da conexão"));
+        }
+        let byte_len = length as usize;
+        if byte_len < 2 || byte_len > buffer.len() * 2 || !byte_len.is_multiple_of(2) {
+            return Err("O GitHub redirecionou para um endereço inválido.".to_string());
+        }
+        let units = &buffer[..byte_len / 2];
+        let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+        let final_url = String::from_utf16(&units[..end])
+            .map_err(|_| "O GitHub redirecionou para um endereço inválido.".to_string())?;
+        let parsed = parse_https_url(&final_url)?;
+        if !host_allowed(&parsed.host) {
+            return Err("O GitHub redirecionou para um endereço não oficial.".to_string());
+        }
+        Ok(())
     }
 
     fn status_message(status: u32) -> String {
@@ -627,6 +770,9 @@ mod http {
 
     pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Response, String> {
         let parsed = parse_https_url(url)?;
+        if parsed.host != "github.com" && parsed.host != "api.github.com" {
+            return Err("O endereço de atualização não é do GitHub oficial.".to_string());
+        }
         let agent = wide(USER_AGENT);
         // SAFETY: agent is a valid, NUL-terminated UTF-16 string and the remaining
         // arguments use WinHTTP's documented defaults (automatic proxy, no proxy
@@ -671,7 +817,9 @@ mod http {
             },
             "preparar a consulta ao GitHub",
         )?;
-        let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        // Follow normal redirects (such as GitHub's release CDN), but never
+        // allow an HTTPS-to-HTTP downgrade. The final URL host is checked below.
+        let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DEFAULT;
         // SAFETY: request is live and policy points to a readable u32.
         let policy_ok = unsafe {
             win_http_set_option(
@@ -714,6 +862,7 @@ mod http {
         if unsafe { win_http_receive_response(request.0, ptr::null_mut()) } == 0 {
             return Err(win_error("receber a resposta do GitHub"));
         }
+        verify_final_url(&request)?;
 
         let mut status: u32 = 0;
         let mut status_len = std::mem::size_of::<u32>() as u32;
@@ -828,11 +977,66 @@ fn updates_dir() -> PathBuf {
     std::env::temp_dir().join("GutoFlowModeler").join("updates")
 }
 
+/// Creates a fresh, unpredictable per-download directory under the system
+/// temporary folder and refuses paths that resolve outside it (symlinks or
+/// directory junctions created by another local process).
+fn prepare_download_dir(base: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(base)
+        .map_err(|e| format!("Não foi possível preparar a pasta de download: {e}"))?;
+    let temp_root = fs::canonicalize(std::env::temp_dir())
+        .map_err(|e| format!("Não foi possível confirmar a pasta temporária: {e}"))?;
+    let base_canonical = fs::canonicalize(base)
+        .map_err(|e| format!("Não foi possível confirmar a pasta de download: {e}"))?;
+    if !base_canonical.starts_with(&temp_root) {
+        return Err(
+            "A pasta de atualizações não está dentro da pasta temporária do sistema.".to_string(),
+        );
+    }
+    for _ in 0..32 {
+        let sequence = UPDATE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        std::process::id().hash(&mut hasher);
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            .hash(&mut hasher);
+        sequence.hash(&mut hasher);
+        let token = hasher.finish();
+        let dir = base.join(format!("download-{}-{token:016x}", std::process::id()));
+        match fs::create_dir(&dir) {
+            Ok(()) => {
+                let canonical = fs::canonicalize(&dir)
+                    .map_err(|e| format!("Não foi possível confirmar a pasta de download: {e}"))?;
+                if !canonical.starts_with(&base_canonical) {
+                    let _ = fs::remove_dir_all(&dir);
+                    return Err(
+                        "A pasta de download criada não é segura. Tente novamente.".to_string()
+                    );
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+                }
+                return Ok(dir);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Não foi possível preparar a pasta de download: {error}"
+                ));
+            }
+        }
+    }
+    Err("Não foi possível preparar uma pasta de download exclusiva.".to_string())
+}
+
 fn download_installer(
     release: &ReleaseInfo,
     destination_dir: &Path,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<PathBuf, String> {
+) -> Result<(PathBuf, String), String> {
     let installer = release.installer.as_ref().ok_or_else(|| {
         "Esta versão não trouxe o instalador para Windows. Baixe pela página da versão no GitHub."
             .to_string()
@@ -843,11 +1047,14 @@ fn download_installer(
     })?;
     let file_name = safe_file_name(&installer.name)
         .ok_or_else(|| "O nome do instalador recebido do GitHub é inválido.".to_string())?;
-    let lower_name = file_name.to_ascii_lowercase();
-    if !lower_name.starts_with(&INSTALLER_PREFIX.to_ascii_lowercase())
-        || !lower_name.ends_with(".exe")
+    let expected_name = format!("{INSTALLER_PREFIX}{}.exe", release.version).to_ascii_lowercase();
+    if file_name.to_ascii_lowercase() != expected_name {
+        return Err("O GitHub não trouxe o instalador correspondente a esta versão.".to_string());
+    }
+    if !asset_url_matches(&installer.url, &release.tag, &installer.name)
+        || !asset_url_matches(&checksums_asset.url, &release.tag, &checksums_asset.name)
     {
-        return Err("O GitHub não trouxe um instalador válido para esta versão.".to_string());
+        return Err("O GitHub não trouxe endereços oficiais para a atualização.".to_string());
     }
     let sums_bytes = http::get_bytes(
         &checksums_asset.url,
@@ -864,13 +1071,11 @@ fn download_installer(
         format!("O arquivo {CHECKSUMS_NAME} não contém a soma SHA-256 de {file_name}.")
     })?;
 
-    fs::create_dir_all(destination_dir)
-        .map_err(|e| format!("Não foi possível preparar a pasta de download: {e}"))?;
-    let destination = destination_dir.join(&file_name);
-    let part = destination_dir.join(format!("{file_name}.part"));
-    let _ = fs::remove_file(&part);
+    let run_dir = prepare_download_dir(destination_dir)?;
+    let destination = run_dir.join(&file_name);
+    let part = run_dir.join(format!(".{file_name}.part"));
 
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<(PathBuf, String), String> {
         let mut response = http::get(
             &installer.url,
             &[
@@ -888,7 +1093,10 @@ fn download_installer(
                 "O instalador desta versão é maior do que o limite de segurança.".to_string(),
             );
         }
-        let mut file = File::create(&part)
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
             .map_err(|e| format!("Não foi possível criar o arquivo de download: {e}"))?;
         let mut hasher = Sha256::new();
         let mut buffer = vec![0u8; 64 * 1024];
@@ -930,48 +1138,134 @@ fn download_installer(
         }
         progress(received, total.max(received));
         drop(file);
-        if destination.exists() {
-            fs::remove_file(&destination).map_err(|e| {
-                format!("Não foi possível substituir um instalador antigo na pasta temporária: {e}")
-            })?;
-        }
         fs::rename(&part, &destination)
             .map_err(|e| format!("Não foi possível concluir o download do instalador: {e}"))?;
-        Ok(())
+        Ok((destination, actual))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&part);
+        let _ = fs::remove_dir_all(&run_dir);
     }
-    result?;
-    Ok(destination)
+    result
 }
 
 /// Opens the official release page in the default browser.
 pub fn open_release_page(url: &str) -> Result<(), String> {
-    if !url.starts_with(&format!("{RELEASES_PAGE}/")) {
+    if !official_release_url(url) {
         return Err("O endereço da versão não é do repositório oficial.".to_string());
     }
     #[cfg(target_os = "windows")]
-    let spawned = std::process::Command::new("rundll32.exe")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
+    let spawned = {
+        // Use an absolute system path: `rundll32.exe` resolved through PATH
+        // could run a planted binary from the current folder.
+        let system_root = std::env::var_os("SystemRoot")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let helper = system_root.join("System32").join("rundll32.exe");
+        if !system_root.is_absolute()
+            || system_root.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir | std::path::Component::CurDir
+                )
+            })
+            || !helper.is_file()
+        {
+            return Err("Não foi possível localizar o abridor de links do Windows.".to_string());
+        }
+        std::process::Command::new(&helper)
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
+    };
     #[cfg(target_os = "macos")]
-    let spawned = std::process::Command::new("open").arg(url).spawn();
+    let spawned = {
+        if !Path::new("/usr/bin/open").is_file() {
+            return Err("Não foi possível localizar o abridor de links.".to_string());
+        }
+        std::process::Command::new("/usr/bin/open").arg(url).spawn()
+    };
     #[cfg(all(unix, not(target_os = "macos")))]
-    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    let spawned = {
+        if !Path::new("/usr/bin/xdg-open").is_file() {
+            return Err("Não foi possível localizar o abridor de links.".to_string());
+        }
+        std::process::Command::new("/usr/bin/xdg-open")
+            .arg(url)
+            .spawn()
+    };
     spawned
         .map(|_| ())
         .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))
 }
 
-/// Starts the silent installer. It closes this app if needed and relaunches it
-/// after installing because the updater passes `/RELAUNCH=1`.
-pub fn run_installer(path: &Path) -> Result<(), String> {
-    if !path.is_file() {
+fn verify_installer(path: &Path, expected_sha256: &str) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| {
+        "O instalador baixado não foi encontrado. Baixe a atualização novamente.".to_string()
+    })?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.len() == 0
+        || metadata.len() > MAX_INSTALLER_BYTES
+    {
         return Err(
-            "O instalador baixado não foi encontrado. Baixe a atualização novamente.".to_string(),
+            "O instalador baixado não é um arquivo válido. Baixe a atualização novamente."
+                .to_string(),
         );
     }
+    #[cfg(target_os = "windows")]
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| !e.eq_ignore_ascii_case("exe"))
+        .unwrap_or(true)
+    {
+        return Err("O instalador baixado não tem a extensão esperada.".to_string());
+    }
+    let mut file = File::open(path)
+        .map_err(|e| format!("Não foi possível abrir o instalador baixado: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut read_total: u64 = 0;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|e| format!("Não foi possível verificar o instalador: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        read_total = read_total
+            .checked_add(read as u64)
+            .ok_or_else(|| "O instalador baixado é grande demais.".to_string())?;
+        if read_total > MAX_INSTALLER_BYTES {
+            return Err("O instalador baixado é grande demais.".to_string());
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let after = file
+        .metadata()
+        .map_err(|e| format!("Não foi possível confirmar o instalador baixado: {e}"))?;
+    if read_total != metadata.len() || after.len() != metadata.len() || !after.is_file() {
+        return Err(
+            "O instalador mudou durante a verificação. Baixe a atualização novamente.".to_string(),
+        );
+    }
+    let actual = hasher.finalize_hex();
+    let expected = expected_sha256.trim().to_ascii_lowercase();
+    if !checksum_matches(&expected, &actual) {
+        return Err(
+            "A verificação de segurança do instalador não confere. Baixe a atualização novamente."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Re-verifies the downloaded installer and starts it silently. It closes this
+/// app if needed and relaunches it after installing because the updater passes
+/// `/RELAUNCH=1`.
+pub fn run_installer(path: &Path, expected_sha256: &str) -> Result<(), String> {
+    verify_installer(path, expected_sha256)?;
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new(path)
@@ -1009,7 +1303,7 @@ pub fn readable_notes(notes: &str) -> String {
 enum Msg {
     Checked(Result<Box<ReleaseInfo>, String>),
     Progress { received: u64, total: u64 },
-    Downloaded(Result<PathBuf, String>),
+    Downloaded(Result<(PathBuf, String), String>),
 }
 
 #[derive(Default)]
@@ -1032,6 +1326,8 @@ pub enum Phase {
     Ready {
         release: Box<ReleaseInfo>,
         installer: PathBuf,
+        /// SHA-256 verified at download time; checked again right before launch.
+        sha256: String,
     },
     Error {
         message: String,
@@ -1045,8 +1341,8 @@ pub enum UpdateAction {
     Check,
     Download,
     OpenRelease(String),
-    Install(PathBuf),
-    SaveAndInstall(PathBuf),
+    Install(PathBuf, String),
+    SaveAndInstall(PathBuf, String),
     Close,
     PreferencesChanged,
 }
@@ -1275,11 +1571,12 @@ impl Updater {
                     _ => None,
                 };
                 match result {
-                    Ok(installer) => {
+                    Ok((installer, sha256)) => {
                         if let Some(release) = release {
                             self.phase = Phase::Ready {
                                 release: Box::new(release),
                                 installer,
+                                sha256,
                             };
                             self.open = true;
                         } else {
@@ -1546,9 +1843,15 @@ impl Updater {
                             };
                             if install_clicked {
                                 action = if dirty_docs > 0 {
-                                    UpdateAction::SaveAndInstall(installer_path(&self.phase))
+                                    UpdateAction::SaveAndInstall(
+                                        installer_path(&self.phase),
+                                        installer_sha256(&self.phase),
+                                    )
                                 } else {
-                                    UpdateAction::Install(installer_path(&self.phase))
+                                    UpdateAction::Install(
+                                        installer_path(&self.phase),
+                                        installer_sha256(&self.phase),
+                                    )
                                 };
                             }
                             if soft_button(ui, "Depois").clicked() {
@@ -1635,6 +1938,13 @@ fn installer_path(phase: &Phase) -> PathBuf {
     match phase {
         Phase::Ready { installer, .. } => installer.clone(),
         _ => PathBuf::new(),
+    }
+}
+
+fn installer_sha256(phase: &Phase) -> String {
+    match phase {
+        Phase::Ready { sha256, .. } => sha256.clone(),
+        _ => String::new(),
     }
 }
 
@@ -1864,10 +2174,11 @@ mod tests {
             total: 0,
         };
         updater.open = false;
-        updater.apply(Msg::Downloaded(Ok(path.clone())));
+        updater.apply(Msg::Downloaded(Ok((path.clone(), "a".repeat(64)))));
         assert!(updater.open);
         assert!(matches!(updater.phase, Phase::Ready { .. }));
         assert_eq!(installer_path(&updater.phase), path);
+        assert_eq!(installer_sha256(&updater.phase), "a".repeat(64));
 
         updater.close();
         assert!(!updater.open);
@@ -1944,6 +2255,7 @@ mod tests {
                 Phase::Ready {
                     release: release(),
                     installer: std::env::temp_dir().join("GutoFlow-Modeler-Setup-99.0.0.exe"),
+                    sha256: "a".repeat(64),
                 },
                 0,
             ),
@@ -1951,6 +2263,7 @@ mod tests {
                 Phase::Ready {
                     release: release(),
                     installer: std::env::temp_dir().join("GutoFlow-Modeler-Setup-99.0.0.exe"),
+                    sha256: "a".repeat(64),
                 },
                 2,
             ),
@@ -2033,9 +2346,125 @@ mod tests {
         updater.phase = Phase::Ready {
             release: release(),
             installer: std::env::temp_dir().join("GutoFlow-Modeler-Setup-99.0.0.exe"),
+            sha256: "a".repeat(64),
         };
         for _ in 0..3 {
             render(&ctx, &mut updater);
         }
+    }
+
+    #[test]
+    fn release_urls_names_and_checksums_fail_closed() {
+        assert!(official_release_url(
+            "https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v1.0.0"
+        ));
+        assert!(!official_release_url(
+            "https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/../x"
+        ));
+        assert!(!official_release_url(
+            "https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v1.0.0?x=1"
+        ));
+        assert!(official_download_url(
+            "https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v1.0.0/GutoFlow-Modeler-Setup-1.0.0.exe"
+        ));
+        assert!(!official_download_url(
+            "https://github.com/ItsGlutos/gutoflow-modeler/releases/download/../../x"
+        ));
+        assert!(safe_file_name("GutoFlow-Modeler-Setup-1.0.0.exe").is_some());
+        assert!(safe_file_name("..\\GutoFlow-Modeler-Setup-1.0.0.exe").is_none());
+        assert!(safe_file_name("sub/GutoFlow-Modeler-Setup-1.0.0.exe").is_none());
+        assert!(safe_file_name("CON.exe").is_none());
+        assert!(safe_file_name("arquivo.exe.").is_none());
+
+        let wrong_version = fixture("v0.4.0", true).replace(
+            "GutoFlow-Modeler-Setup-0.4.0.exe",
+            "GutoFlow-Modeler-Setup-0.3.0.exe",
+        );
+        let release = release_from_json(&wrong_version).unwrap();
+        assert!(
+            release.installer.is_none(),
+            "a different installer version must not be substituted"
+        );
+
+        let hash = "a".repeat(64);
+        let duplicate = format!("{hash}  x.exe\n{hash}  x.exe\n");
+        assert!(expected_checksum(&duplicate, "x.exe").is_none());
+    }
+
+    #[test]
+    fn installer_hash_is_checked_again_before_launch() {
+        let dir = std::env::temp_dir().join(format!(
+            "gutoflow-modeler-tests-verify-installer-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("GutoFlow-Modeler-Setup-9.9.9.exe");
+        fs::write(&path, b"dummy installer bytes").unwrap();
+        let good = sha256_hex(b"dummy installer bytes");
+        verify_installer(&path, &good).unwrap();
+        assert!(verify_installer(&path, &"0".repeat(64)).is_err());
+        fs::write(&path, b"tampered bytes").unwrap();
+        assert!(verify_installer(&path, &good).is_err());
+        assert!(verify_installer(&dir.join("sumiu.exe"), &good).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn downloads_use_unique_directories_inside_temp() {
+        let base = std::env::temp_dir().join(format!(
+            "gutoflow-modeler-tests-download-runs-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let first = prepare_download_dir(&base).unwrap();
+        let second = prepare_download_dir(&base).unwrap();
+        assert_ne!(first, second);
+        let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(fs::canonicalize(&first).unwrap().starts_with(&temp));
+        assert!(fs::symlink_metadata(&first).unwrap().is_dir());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn download_rejects_path_like_or_wrong_version_names_before_network() {
+        let base_release = ReleaseInfo {
+            version: Version {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            tag: "v1.0.0".into(),
+            title: "Teste".into(),
+            notes: String::new(),
+            page_url: format!("{RELEASES_PAGE}/tag/v1.0.0"),
+            published_at: String::new(),
+            installer: None,
+            checksums: Some(Asset {
+                name: CHECKSUMS_NAME.into(),
+                url: format!("{RELEASES_PAGE}/download/v1.0.0/{CHECKSUMS_NAME}"),
+                size: 90,
+            }),
+        };
+        let valid_url = format!("{RELEASES_PAGE}/download/v1.0.0/GutoFlow-Modeler-Setup-1.0.0.exe");
+        let mut path_like = base_release.clone();
+        path_like.installer = Some(Asset {
+            name: "..\\GutoFlow-Modeler-Setup-1.0.0.exe".into(),
+            url: valid_url.clone(),
+            size: 1,
+        });
+        let dir = std::env::temp_dir().join("gutoflow-modeler-tests-updater-path-like");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(download_installer(&path_like, &dir, &mut |_, _| {}).is_err());
+        assert!(!dir.exists());
+
+        let mut wrong_version = base_release;
+        wrong_version.installer = Some(Asset {
+            name: "GutoFlow-Modeler-Setup-0.9.0.exe".into(),
+            url: format!("{RELEASES_PAGE}/download/v1.0.0/GutoFlow-Modeler-Setup-0.9.0.exe"),
+            size: 1,
+        });
+        assert!(download_installer(&wrong_version, &dir, &mut |_, _| {}).is_err());
+        assert!(!dir.exists());
     }
 }

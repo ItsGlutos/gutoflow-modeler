@@ -30,9 +30,11 @@ documentação é livre sob CC BY 4.0. O código público fica em
   lugar (F2 ou duplo clique), setas do teclado, encaixe na grade, alinhamento magnético
   com guias e exclusão — inclusive arrastando o elemento até a paleta.
 - **Criar a partir de qualquer elemento:** com a ferramenta **Selecionar**, um clique em um
-  elemento abre uma janela com os 11 tipos que podem ser criados como próximo passo; a
-  escolha cria o elemento já alinhado ao de origem, dentro de uma raia quando couber, e
-  ligado por uma seta. A criação inteira é um único passo de desfazer.
+  elemento abre uma janela com os 11 tipos que podem ser criados como próximo passo.
+  Escolha um tipo e **arraste-o até o ponto desejado do quadro**: um fantasma do elemento
+  acompanha o ponteiro e a seta de origem é calculada ao vivo. Soltar cria o elemento e a
+  conexão ali; um clique simples ou soltar fora do quadro não cria nada. A criação inteira
+  é um único passo de desfazer.
 - **Conexões ajustáveis:** arraste as bolinhas de conexão ou use **Conectar** para criar setas;
   selecione uma seta e arraste um trecho (ou a alça no meio dele) para mudar a
   trajetória, sempre com segmentos retos e ângulos de 90°. O rótulo (ex.: "Sim" / "Não")
@@ -40,6 +42,8 @@ documentação é livre sob CC BY 4.0. O código público fica em
 - **Precisão e cruzamentos:** o botão **Precisão**, entre **Encaixar** e **Modo turbo**,
   liga o roteamento que desvia elementos e cruzamentos perpendiculares entre setas
   (horizontal × vertical). Ao ligar, as setas existentes com conflito são replanejadas;
+  durante um arraste, as setas envolvidas (inclusive a do novo elemento) são recalculadas
+  em tempo real para o ponteiro atual;
   ao desligar, os **!** vermelhos somem e novas setas voltam à rota automática. O **!**
   aparece uma vez por seta dentro de um elemento ou por cruzamento perpendicular;
   sobreposições no mesmo eixo (horizontal × horizontal ou vertical × vertical) não são
@@ -115,17 +119,23 @@ Get-FileHash .\GutoFlow-Modeler-Setup-0.4.0.exe -Algorithm SHA256
   atualizações** na janela **Sobre o GutoFlow Modeler**. A janela mostra “Você está
   atualizado” quando não há versão nova.
 - **Baixar e instalar:** baixa o instalador oficial e o `SHA256SUMS.txt` por HTTPS,
-  confere a soma SHA-256 e só então abre o instalador. Se houver diagramas com
-  alterações não salvas, o GutoFlow os salva antes (se você cancelar o salvamento, nada
-  é instalado). O programa fecha, a nova versão é instalada e o GutoFlow abre de novo.
-  **Abrir no GitHub** leva à página da versão; **Depois** fecha a janela sem baixar.
+  exige o nome exato `GutoFlow-Modeler-Setup-<versão>.exe` da release, recusa
+  redirecionamentos que saiam de HTTPS ou de hosts oficiais do GitHub e confere a soma
+  SHA-256. O instalador fica numa subpasta exclusiva dentro de
+  `%TEMP%\GutoFlowModeler\updates` e o hash é conferido de novo imediatamente antes de
+  abrir o instalador. Se houver diagramas com alterações não salvas, o GutoFlow os salva
+  antes (se você cancelar o salvamento, nada é instalado). O programa fecha, a nova versão
+  é instalada e o GutoFlow abre de novo. **Abrir no GitHub** leva à página da versão;
+  **Depois** fecha a janela sem baixar.
 - **Privacidade:** a verificação faz só requisições ao GitHub Releases; não envia
   diagramas, preferências nem dados pessoais. Para não verificar sozinho, desmarque
   **Verificar atualizações automaticamente ao abrir** na própria janela. A escolha fica
   gravada em `config.json` (`check_updates`), junto com a data da última consulta
   (`last_update_check`).
-- **Onde o download fica:** `%TEMP%\GutoFlowModeler\updates`. O instalador baixado só é
-  executado depois de a soma SHA-256 conferir.
+- **Onde o download fica:** `%TEMP%\GutoFlowModeler\updates\download-*` (uma pasta nova
+  por download). O instalador baixado só é executado depois de a soma SHA-256 conferir
+  duas vezes. O instalador continua **sem assinatura de código**; veja os riscos residuais
+  em [`SECURITY.md`](SECURITY.md).
 - **Fora do Windows:** a janela de atualização continua disponível, mas a instalação
   automática é feita pelo instalador do Windows; nos demais sistemas o botão
   **Abrir no GitHub** leva à página de download.
@@ -202,8 +212,11 @@ do Bizagi para o GutoFlow; ainda não há exportação de volta para o formato d
 | **Abrir** (Ctrl+O) | `.bpm` nativo, `.bpm` do Bizagi Modeler, `.gflow` (versão 0.2), `.fluxo` (versão 0.1) e `.bpmn` | — |
 
 **Segurança na gravação:** antes de sobrescrever, o arquivo anterior vira
-`nome.bpm.bak`; a escrita é feita num arquivo temporário e só depois renomeada.
-Se o programa fechar sem salvar, a próxima abertura oferece recuperar o autosave.
+`nome.bpm.bak`; a escrita é feita num arquivo temporário exclusivo e só depois renomeada.
+Preferências e autosave também são gravados de forma atômica. O CSV neutraliza fórmulas
+(`=`, `+`, `-`, `@`) para que nomes vindos de arquivos externos não sejam executados pelo
+Excel/LibreOffice. Se o programa fechar sem salvar, a próxima abertura oferece recuperar
+o autosave.
 
 **Compatibilidade:** projetos `.gflow` da versão 0.2 e `.fluxo` da versão 0.1
 (Fluxo Modeler, formato `fluxo-modeler`) continuam abrindo, assim como os autosaves
@@ -214,17 +227,48 @@ aberto continua no caminho antigo; ao salvar, o conteúdo novo é gravado no mes
 arquivo. Arquivos `.bpmn` e `.bpm` do Bizagi importados abrem como uma aba ainda não
 salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 
+## Segurança
+
+O GutoFlow trata todo documento aberto como não confiável. As principais proteções são:
+
+- **Limites de importação:** projeto/autosave até 64 MiB, BPMN/XML até 16 MiB, config
+  até 1 MiB, até 2.000 elementos, 3.000 conexões, 500 raias e 512 pontos por conexão;
+  geometria precisa ser finita e ficar dentro de ±1.000.000; IDs duplicados e versões
+  desconhecidas são rejeitados.
+- **XML sem DTD:** BPMN e Bizagi usam `roxmltree` com DTD desabilitado e limite de nós,
+  sem XXE e sem extrair ZIP para o disco; a importação do Bizagi tem limites por entrada,
+  por página e no total.
+- **Gravação atômica:** temporários exclusivos com nome aleatório (`create_new`), backup
+  `.bak` sem seguir links e config/autosave atômicos; nomes sugeridos de cópia/exportação
+  são sanitizados.
+- **Exportações seguras:** SVG/BPMN escapam XML e substituem caracteres de controle
+  inválidos; PDF escapa a sintaxe; CSV neutraliza fórmulas de planilha.
+- **Atualização endurecida:** HTTPS obrigatório sem downgrade, URL final só em hosts
+  oficiais do GitHub, instalador exato da versão anunciada, checksum sem duplicatas,
+  pasta de download exclusiva e reverificação do SHA-256 antes de executar. Ainda não há
+  assinatura digital de código; isso está registrado como risco residual.
+- **Cadeia de publicação:** workflow com permissão mínima por job, actions fixadas por
+  commit, credenciais de checkout não persistidas, tag via ambiente, publicação apenas em
+  push de tag e conferência do SHA-256 antes do upload.
+- **Dependências:** versões diretas fixadas com `=` nas versões do `Cargo.lock`;
+  `check.ps1` e o build do instalador usam `--locked`.
+
+O modelo de ameaças completo, como relatar vulnerabilidades e os riscos residuais estão
+em [`SECURITY.md`](SECURITY.md); os achados da auditoria de 23/12/2026 e as correções
+aplicadas estão em [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
+
 ## Como usar
 
 1. Abra o programa: ele já vem com o diagrama de exemplo **Processo de Compras**.
-2. Para continuar o fluxo, com a ferramenta **Selecionar** clique em um elemento e escolha
-   o próximo na janela **Criar a partir de** — ele já entra alinhado e conectado. Também
-   é possível arrastar um tipo da paleta esquerda para o quadro (ou clicar nele e depois
-   no quadro); duplo clique num espaço vazio abre a busca rápida.
+2. Para continuar o fluxo, com a ferramenta **Selecionar** clique em um elemento e
+   **arraste** um dos tipos da janela **Criar a partir de** até o ponto desejado do
+   quadro; o fantasma e a seta acompanham o ponteiro e são criados ao soltar. Também é
+   possível arrastar um tipo da paleta esquerda para o quadro (ou clicar nele e depois no
+   quadro); duplo clique num espaço vazio abre a busca rápida.
 3. Ligue um elemento ao outro arrastando uma bolinha de conexão, ou use **Conectar** na
-   barra. Ative **Precisão** para replanejar as setas que cruzam elementos ou outras setas
-   em ângulo reto; com ela desligada, novas setas usam a rota automática e nenhum alerta é
-   exibido.
+   barra. Ative **Precisão** para replanejar em tempo real as setas que cruzam elementos
+   ou outras setas em ângulo reto enquanto um elemento é arrastado; com ela desligada,
+   novas setas usam a rota automática e nenhum alerta é exibido.
 4. Selecione uma seta e arraste um trecho para ajustar a trajetória. Os trechos continuam
    retos, com ângulos de 90°. Para excluir, use **Delete** (ou **Backspace**) ou arraste os
    elementos até a paleta e solte no aviso vermelho **"Solte aqui para deletar"**.
@@ -247,10 +291,10 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 57 testes automáticos
+cargo test --locked            # roda os 72 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --check
 
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # verificação completa
@@ -258,7 +302,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 57 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 72 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
@@ -288,7 +332,7 @@ Opções de linha de comando:
 | Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
 | Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
 | Instalador do GutoFlow (instalação por usuário) | `%LOCALAPPDATA%\Programs\GutoFlow Modeler` |
-| Instalador baixado pela atualização | `%TEMP%\GutoFlowModeler\updates` |
+| Instalador baixado pela atualização | `%TEMP%\GutoFlowModeler\updates\download-*` |
 
 ## Estrutura do projeto
 
@@ -299,12 +343,14 @@ gutoflow-modeler/
 ├─ LICENSE-DOCS.md             documentação sob CC BY 4.0, com o texto legal em português
 ├─ THIRD_PARTY_NOTICES.md      licenças dos 284 pacotes Rust e das fontes embutidas
 ├─ README.md                   este arquivo
+├─ SECURITY.md                 política, modelo de ameaças e proteções de segurança
 ├─ AGENTS.md                   guia de passagem para o próximo agente de código
 ├─ CHANGELOG.md                o que mudou em cada versão
 ├─ docs/
 │  ├─ screenshot.png           captura oficial no tema escuro
 │  ├─ screenshot-light.png     captura oficial no tema claro
 │  ├─ presentation.png         captura oficial do modo apresentação
+│  ├─ SECURITY-AUDIT.md        achados, correções e riscos residuais da auditoria
 │  └─ ROADMAP.md               roteiro de melhorias
 ├─ installer/
 │  ├─ GutoFlowModeler.iss      projeto do instalador (Inno Setup 6)
@@ -345,7 +391,7 @@ adequadas ao tipo de obra:
 | O que | Licença | Arquivo |
 | --- | --- | --- |
 | Código-fonte (`src/`, `scripts/`, `Cargo.toml`) | **MIT** — use, copie, modifique, distribua e venda, mantendo o aviso de direitos autorais e a licença | [LICENSE](LICENSE) |
-| Documentação (`README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/ROADMAP.md`) e imagens em `docs/` | **CC BY 4.0** — compartilhe e adapte para qualquer fim, inclusive comercial, com crédito, aviso de alterações, referência à licença e sem sugerir endosso | [LICENSE-DOCS.md](LICENSE-DOCS.md) |
+| Documentação (`README.md`, `SECURITY.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/ROADMAP.md`, `docs/SECURITY-AUDIT.md`) e imagens em `docs/` | **CC BY 4.0** — compartilhe e adapte para qualquer fim, inclusive comercial, com crédito, aviso de alterações, referência à licença e sem sugerir endosso | [LICENSE-DOCS.md](LICENSE-DOCS.md) |
 | Bibliotecas e fontes de terceiros | Licenças próprias (MIT, Apache-2.0, OFL, Unicode, BSD, entre outras) | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 
 **Como dar crédito (exemplo):**
