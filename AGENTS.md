@@ -610,8 +610,7 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
 - **Atualizações:** só a versão estável mais recente (`releases/latest`) é considerada;
   não há canal beta, atualização diferencial nem rollback automático. A instalação pelo
   próprio app é só para Windows x64; em outros sistemas o download vai pelo navegador.
-  O instalador não é assinado digitalmente (SmartScreen pode avisar) e a primeira
-  publicação depende de alguém com permissão de push criar a tag `v0.3.0`.
+  O instalador não é assinado digitalmente (SmartScreen pode avisar).
 - **Sem servidor de desenvolvimento:** para depurar visualmente, use `--screenshot` e leia
   o PNG gerado.
 - **Licenças e marca:** o titular dos direitos autorais está como o nome informal do git
@@ -619,10 +618,10 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.3.0, o
-  instalador e o workflow de release estão prontos no repositório; a primeira release
-  pública só existe depois que a tag `v0.3.0` for enviada ao GitHub e o workflow
-  terminar.
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.3.0 foi
+  publicada no GitHub Releases em 23/12/2026 (tag `v0.3.0`, instalador e
+  `SHA256SUMS.txt`); o workflow de release continua sendo o caminho para as próximas
+  versões.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

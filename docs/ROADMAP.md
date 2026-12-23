@@ -24,23 +24,23 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
-- **Publicação:** o código, o instalador e o workflow estão prontos. A primeira release
-  pública ainda depende de integrar a branch atual à `main` e enviar a tag `v0.3.0`; até
-  então a consulta ao GitHub Releases encontra “nenhuma versão publicada”.
+- **Publicação:** a versão 0.3.0 está publicada no GitHub Releases (tag `v0.3.0`) com o
+  instalador e o `SHA256SUMS.txt`; o workflow de release está validado para as próximas
+  tags `vX.Y.Z`.
 
 ## Primeiro: lançar e ouvir quem usa
 
-1. Integrar as mudanças na `main`, rodar `scripts\check.ps1` e
-   `scripts\build-installer.ps1`, enviar a tag `v0.3.0` e conferir a release publicada
-   (instalador, `SHA256SUMS.txt` e notas).
-2. Pedir para a pessoa instalar pelo `GutoFlow-Modeler-Setup-0.3.0.exe` em um perfil
+1. Conferir a release publicada em
+   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.3.0> (instalador,
+   `SHA256SUMS.txt` e notas) e pedir para a pessoa instalar pelo
+   `GutoFlow-Modeler-Setup-0.3.0.exe` em um perfil
    limpo, abrir um `.bpm` por duplo clique, desinstalar e reinstalar. Confirmar que o
    aviso do SmartScreen (instalador sem assinatura) ficou claro.
-3. Depois de lançar a 0.3.0, preparar uma 0.3.1 de teste e confirmar de ponta a ponta:
+2. Preparar uma 0.3.1 de teste e confirmar de ponta a ponta:
    aviso diário, janela de atualização, download, checksum, salvar abas sujas,
    fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir no GitHub”,
    “Depois”, desligar a verificação automática e ficar sem internet.
-4. Mostrar o instalador e a janela de atualização para a pessoa e perguntar o que ficou
+3. Mostrar o instalador e a janela de atualização para a pessoa e perguntar o que ficou
    confuso ou faltou.
 
 ## Candidatos de alto valor

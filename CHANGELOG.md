@@ -10,7 +10,7 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Nada ainda.
 
-## [0.3.0] — 22/12/2026
+## [0.3.0] — 23/12/2026
 
 ### Adicionado
 

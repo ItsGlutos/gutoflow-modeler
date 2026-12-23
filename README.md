@@ -350,4 +350,6 @@ A versão declarada no `Cargo.toml` é **0.3.0**. Ela reúne a identidade GutoFl
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
 2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
 o autosave, o histórico de versões, o instalador do Windows e a atualização pelo GitHub
-Releases. O histórico completo está no [CHANGELOG.md](CHANGELOG.md).
+Releases. A versão 0.3.0 está publicada em
+<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.3.0>. O histórico completo
+está no [CHANGELOG.md](CHANGELOG.md).
