@@ -10,15 +10,16 @@ quebrar e quais são as armadilhas conhecidas.
 ## 1. Em uma frase
 
 Editor de processos **BPMN 2.0** para desktop em **Rust + eframe/egui 0.31**, com
-interface em português, executável único, sem rede, com projeto nativo `.bpm`,
+interface em português, executável único, edição sem rede, com projeto nativo `.bpm`,
 exportação para `.gflow` / BPMN 2.0 / SVG / PNG / JPG / PDF / CSV, autosave,
 recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
-somente leitura.
+somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 
-- Versão atual: **0.2.0** (`Cargo.toml`).
+- Versão atual: **0.3.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
-- Não existe dependência de tempo de execução além do Windows e do próprio `.exe`.
+- Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
+  única rede é a verificação opcional de atualizações no GitHub.
 - É um **recurso educacional aberto (REA)**: código sob **MIT** e documentação sob
   **CC BY 4.0**, titular **ItsGlutos** (veja `LICENSE`, `LICENSE-DOCS.md` e
   `THIRD_PARTY_NOTICES.md`).
@@ -56,6 +57,7 @@ somente leitura.
    `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` e ele tem de terminar com
    "Tudo certo". Isso inclui `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
    `cargo test` e duas capturas reais (`--screenshot` e `--screenshot-presentation`).
+   O instalador também precisa compilar com `scripts\build-installer.ps1`.
 8. **Dependências:** pense duas vezes antes de adicionar uma. O app é intencionalmente
    leve (8 dependências diretas). Se adicionar, fixe a versão no `Cargo.toml`, rode os
    testes e explique no commit por que ela vale o peso.
@@ -74,7 +76,7 @@ somente leitura.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 40 testes automáticos
+cargo test                             # 53 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -82,11 +84,17 @@ cargo build --release                  # target\release\gutoflow-modeler.exe (se
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
+powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.3.0  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
 - No Windows, o build `release` usa `#![windows_subsystem = "windows"]` e não abre
   console; para ver logs de pânico use `cargo run` (debug).
+- Para gerar o instalador é preciso o Inno Setup 6
+  (`winget install --id JRSoftware.InnoSetup -e`; o CI instala pelo Chocolatey se
+  faltar). `build-installer.ps1` roda `cargo build --release --locked` e passa
+  `AppVersion`, `SourceDir` e `OutputDir` ao `.iss`.
 - `shots/` é ignorada pelo git; as capturas oficiais versionadas são `docs/screenshot.png`
   (tema escuro), `docs/screenshot-light.png` (tema claro) e `docs/presentation.png`
   (modo apresentação). Ao mudar algo visível, refaça-as e confira a olho. Para gerar as
@@ -105,8 +113,8 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 
 | Arquivo | Responsabilidade | Pontos de entrada importantes |
 | --- | --- | --- |
-| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
-| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura | `App`, `Doc`, `App::frame(ctx)`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts` |
+| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `positional_file` (caminho do `.bpm` vindo do duplo clique), `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
+| `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram`, `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
 | `io.rs` | Arquivos e formatos | `PROJECT_FORMAT`/`PROJECT_EXT`/`GFLOW_EXT`/`LEGACY_*`, `save_project`, `load_project`, `open_any`, `export_bpmn`, `import_bpmn`, `export_svg`, `export_pdf`, `export_csv`, `save_png`, `save_jpg`, `appdata_dir`, `load_config`, `load_autosave`, `clear_autosave` |
@@ -116,12 +124,15 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
 | `presentation.rs` | Modo apresentação (quadro somente leitura e barras que entram/saem nas bordas) | `Presentation` (`top_reveal`, `top_bar`, `exit_button`, `fit_button`, `hint_active`), `Presentation::starting`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_chrome` |
+| `updater.rs` | GitHub Releases, download verificado, janela de atualização e instalador silencioso | `Version`, `ReleaseInfo`, `parse_version`, `release_from_json`, `Sha256`, `fetch_latest_release`, `download_installer`, `run_installer`, `open_release_page`, `Updater` (`auto_tick`, `start_check`, `start_download`, `poll`, `ui`), `UpdateAction`, `Phase` |
 | `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `blend_rgb`, `light_node_fill`, `light_node_tint_applies`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
 Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos → autosave →
-valida (para o painel Verificar) → desenha `top_bar`, `toolbar`, `status_bar`, `left_panel`,
-`right_panel`, `central` (quadro) → `overlays` → `windows` → agenda repintura só se
+processa mensagens do atualizador e agenda a checagem diária → valida (para o painel
+Verificar) → desenha `top_bar`, `toolbar`, `status_bar`, `left_panel`,
+`right_panel`, `central` (quadro) → `overlays` → `windows` → janela do atualizador e
+sua ação → agenda repintura só se
 necessário. `eframe::App::update` apenas chama `App::frame(ctx)`.
 Com `App.presenting == true`, o quadro retorna cedo e chama `presentation_frame`: só o
 `canvas` em tela cheia, as barras de borda e o aviso inicial; `issues`/`overlaps` não são
@@ -223,12 +234,14 @@ JSON legível gravado por `save_project`; a mesma estrutura é exportada como `.
 | Constante/função | Caminho |
 | --- | --- |
 | `appdata_dir()` | `%APPDATA%\GutoFlowModeler` (ou `$HOME/.local/share/GutoFlowModeler`) |
-| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision`, `theme` |
+| `config_path()` | `...\GutoFlowModeler\config.json` — `recent`, `autosave`, `grid`, `snap`, `precision`, `theme`, `check_updates`, `last_update_check` |
 | `autosave_path()` | `...\GutoFlowModeler\autosave.bpm` — gravado a cada 20 s se houver alterações |
 | `previous_autosave_path()` | `...\GutoFlowModeler\autosave.gflow` — autosave da versão 0.2, só recuperação |
 | `legacy_appdata_dir()` | `%APPDATA%\FluxoModeler` — pasta da 0.1, só leitura/migração |
 | `legacy_autosave_path()` | `...\FluxoModeler\autosave.fluxo` — recuperado se não houver um novo |
 | `legacy_config_path()` | `...\FluxoModeler\config.json` — migrado para a pasta nova no primeiro uso |
+| `%LOCALAPPDATA%\Programs\GutoFlow Modeler` | pasta padrão do instalador por usuário (`PrivilegesRequired=lowest`) |
+| `%TEMP%\GutoFlowModeler\updates` | instalador baixado pelo atualizador; `.part` enquanto baixa |
 
 `load_autosave()` procura nesta ordem: `autosave.bpm`, `autosave.gflow`, `autosave.fluxo`;
 aceita os dois identificadores de formato. `clear_autosave()` apaga os três quando todas as
@@ -336,6 +349,86 @@ abas estão salvas.
   alças e o blur responderem na hora; isso para assim que o botão é solto. Não peça
   repintura contínua sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
 
+### Instalador, atualizações e publicação
+
+- **Instalador:** `installer\GutoFlowModeler.iss` (Inno Setup 6) instala por usuário com
+  `PrivilegesRequired=lowest` em `{autopf}\GutoFlow Modeler` (na prática
+  `%LOCALAPPDATA%\Programs\GutoFlow Modeler`), sem UAC. Cria atalhos no menu Iniciar e
+  na área de trabalho (tarefa `desktopicon`, desmarcada), associa `.bpm` ao ProgID
+  `GutoFlow.Modeler.Project` (tarefa `associate`, marcada; `ChangesAssociations=yes`) e
+  registra o desinstalador. O `[Code]` remove `.bpm` ao desinstalar apenas se o valor
+  ainda for o nosso ProgID. O `.iss` deve ficar **somente em ASCII** (Inno lê scripts
+  sem BOM como ANSI); `before-install.txt` precisa de **UTF-8 com BOM**. O instalador
+  inclui o `.exe`, `gutoflow.ico`, README, CHANGELOG, licenças, AGENTS, `docs\*.png` e
+  `docs\ROADMAP.md`. Saída: `dist\installer\GutoFlow-Modeler-Setup-<versão>.exe` e
+  `SHA256SUMS.txt` (formato `sha256  nome.exe`, ASCII, uma linha).
+- **Nomes acoplados:** o atualizador procura `GutoFlow-Modeler-Setup-<versão>.exe` e
+  `SHA256SUMS.txt` entre os assets da release. Se mudar qualquer um dos nomes, mude
+  `INSTALLER_PREFIX`/`CHECKSUMS_NAME` em `updater.rs`, o `.iss`, o workflow e o
+  `release-notes.ps1`.
+- **Instalação silenciosa:** `updater::run_installer` executa o Setup com
+  `/SILENT /CLOSEAPPLICATIONS /RELAUNCH=1 /NORESTART`. O `[Code]` do `.iss` relança o
+  `.exe` depois de `ssPostInstall` quando `WizardSilent` e `/RELAUNCH=1` estão presentes;
+  `RestartApplications=no` evita um segundo relançamento pelo Restart Manager. Não
+  remova o `/RELAUNCH=1` sem trocar esse mecanismo.
+- **`Updater` (`updater.rs`):** `auto_tick` roda no máximo uma vez por dia
+  (`CHECK_INTERVAL_SECONDS = 86400`, `last_check` em `config.json`), somente quando
+  `allow_update_checks` é verdadeiro — isso é falso em testes, capturas, exportações e
+  modos assistidos, e `auto_tick` também recebe `!presenting`. A checagem automática só
+  abre a janela quando há versão maior; erros automáticos são silenciosos. A checagem
+  manual (`start_check(true, ctx)`, menu **Ajuda → Verificar atualizações...** ou botão na
+  janela Sobre) abre a janela sempre: mostrando “atualizado” ou o erro. `start_check`
+  retorna cedo se já está baixando/checando/`Ready`; checar de novo com resultado antigo
+  só reabre a janela.
+- **Protocolo e segurança:** as únicas URLs aceitas são as constantes oficiais
+  (`RELEASES_PAGE`, `LATEST_RELEASE_API`) ou `browser_download_url` que comece por
+  `https://github.com/ItsGlutos/gutoflow-modeler/releases/download/`. `release_from_json`
+  rejeita rascunho/pré-lançamento, tag fora de `vX.Y.Z` e URL de página de outro
+  repositório. O download usa HTTPS (WinHTTP no Windows; em outros sistemas a função
+  devolve instrução para abrir o GitHub), tamanho máximo de 512 MiB, arquivo `.part`,
+  `Sha256` próprio e só renomeia para o destino depois de comparar a soma com o
+  `SHA256SUMS.txt`. Em erro o `.part` é apagado. O destino é
+  `%TEMP%\GutoFlowModeler\updates\<nome do asset>`. `Sha256` tem vetores de teste
+  conhecidos; não troque por lógica sem teste.
+- **Fluxo de download e instalação:** `start_download` só aceita `Phase::Available` ou
+  `Phase::Error { release: Some(_) }`, e só na UI com `install_block_reason() == None`
+  (Windows, com instalador e checksums presentes). O worker manda `Progress` (limitado a
+  ~1 a cada 120 ms) e `Downloaded`; o worker chama `ctx.request_repaint()`, não há
+  repintura contínua. Fechar a janela durante o download só a oculta; ao terminar ela
+  reabre. Fechar durante a checagem descarta o resultado (`rx = None`). O estado `Ready`
+  guarda o caminho verificado. A janela recebe `dirty_docs`; com documentos sujos o botão
+  vira **Salvar tudo e atualizar** (`UpdateAction::SaveAndInstall`), e
+  `App::install_update` salva cada aba suja via `save_active(false)` e **aborta se
+  qualquer uma continuar suja** (diálogo cancelado). Só depois de `run_installer(path)`
+  retornar `Ok` é que `updater.installing()` limpa o estado, `allow_close = true` e o app
+  envia `ViewportCommand::Close`. Se o `spawn` falhar, `fail_install` volta para `Error`
+  com a release preservada e a janela continua aberta. Não instale nada antes de salvar
+  ou sem o clique explícito.
+- **Config persistida:** `io::Config` ganhou `check_updates` (padrão `true`) e
+  `last_update_check` (Unix time, padrão 0). `persist_config` grava ambos a partir de
+  `App.updater`. A caixa **Verificar atualizações automaticamente ao abrir** na janela
+  altera `updater.auto_check` e devolve `PreferencesChanged`; o app persiste. Qualquer
+  literal de `io::Config` em testes precisa dos dois campos novos.
+- **Publicação:** `.github/workflows/release.yml` roda em `windows-latest` para tags
+  `v*` e para `workflow_dispatch`. Etapas: conferir tag × `Cargo.toml` (tag `v0.3.0` ↔
+  versão `0.3.0`), `scripts\check.ps1`, `scripts\build-installer.ps1`, notas via
+  `scripts\release-notes.ps1` (extrai `## [versão]` do CHANGELOG), upload do artefato
+  (instalador, checksums, notas) e job `publish` em `ubuntu-latest` com
+  `GH_TOKEN=${{ github.token }}`, `gh release create` ou `edit` + `upload --clobber` para
+  reexecuções. Em `workflow_dispatch` o job `publish` é pulado. O instalador **não é
+  assinado**; não faça a UI prometer assinatura. Se um dia houver certificado, adicione
+  `SignTool` ao `.iss` e documente.
+- **Ícone e ícone do `.exe`:** `scripts\make-icon.ps1` desenha `installer\gutoflow.ico`
+  com System.Drawing a partir do logotipo procedural (7 tamanhos, PNGs embutidos). O
+  atalho/associação usa esse `.ico` porque o `.exe` ainda não tem recurso de ícone
+  embutido. O `.ico` é versionado; só regenera se o logotipo mudar.
+- **Versão e release:** antes de lançar, feche `[Não lançado]` no CHANGELOG, suba a versão
+  em `Cargo.toml` e `Cargo.lock`, rode `scripts\check.ps1` e
+  `scripts\build-installer.ps1`, faça commit, `git tag -a vX.Y.Z -m ...` e
+  `git push origin vX.Y.Z`. A tag precisa apontar para o commit com `Cargo.toml` já
+  atualizado. `workflow_dispatch` gera o artefato sem publicar. Não publique uma release
+  com a tag `v0.2.0` usando este código sem antes alinhar a versão.
+
 ## 7. Desempenho — o que já está feito e o que preservar
 
 - Culling no quadro; desenho simplificado em zoom baixo e no Modo turbo.
@@ -372,6 +465,18 @@ abas estão salvas.
   de segmento, Precisão evitando nós e cruzamentos com setas existentes, replanejamento
   de seta antiga, contagem de uma exclamação por cruzamento perpendicular, ignorar
   sobreposições colineares e encostos, posicionamento alinhado e imã de alinhamento.
+- `src/updater.rs::tests` (12 testes): leitura e comparação de versões `vX.Y.Z`, leitura
+  do JSON do GitHub Releases e escolha de instalador/checksums, rejeição de URL de outro
+  repositório/pré-lançamento/asset externo, release sem instalador, parser do
+  `SHA256SUMS.txt`, vetores conhecidos e streaming do SHA-256, notas em texto legível,
+  transições de `Updater` (checagem automática × manual, erros, progresso, conclusão),
+  rejeição de nomes de asset com caminho sem tocar no disco, e renderização da janela em
+  todos os estados sem clique (nenhuma ação é disparada sozinha) e transição
+  `Available → Downloading → Ready` no mesmo contexto egui — o teste pegou um NaN no
+  layout causado por `ProgressBar::desired_width(f32::INFINITY)`; use uma largura
+  finita (`ui.available_width()`). Nenhum desses testes acessa a rede.
+  `src/main.rs::tests` (1 teste) cobre o argumento posicional que o instalador usa para
+  abrir `.bpm` por duplo clique.
 - `src/tests.rs` (23 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
@@ -392,7 +497,9 @@ abas estão salvas.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro).
+  roteiro). Total: **53 testes** (7 de `io.rs`, 10 de `routing.rs`, 23 de `tests.rs`,
+  12 de `updater.rs` e 1 de `main.rs`). Os literais de `io::Config` no `Harness` e em
+  `tests.rs` usam `check_updates: false` e `last_update_check: 0`.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
   mesmo código que a janela real. Evite testes que dependam de abrir `rfd::FileDialog`.
@@ -449,6 +556,13 @@ abas estão salvas.
   quando a tela mudar. Revise `README.md`, `AGENTS.md` e `docs/ROADMAP.md` sempre que o
   comportamento documentado mudar.
 - Nunca versione `target/` nem `shots/` (já estão no `.gitignore`).
+- **Fluxo de release:** feche `[Não lançado]` no `CHANGELOG.md` com a data, atualize a
+  versão em `Cargo.toml` e `Cargo.lock`, rode `scripts\check.ps1` e
+  `scripts\build-installer.ps1`; faça commit, crie a tag anotada `vX.Y.Z` no commit
+  final e envie `git push origin vX.Y.Z`. O workflow publica instalador, checksums e
+  notas. Antes de enviar, confira que a `main` (ou a branch/commit tagueado) contém o
+  código lançado; a tag é a fonte da verdade para o workflow. Para gerar só o artefato,
+  rode o workflow manualmente (`workflow_dispatch`), que não publica a release.
 
 ## 11. Mapa da renomeação (Fluxo Modeler 0.1 → GutoFlow Modeler 0.2)
 
@@ -484,11 +598,18 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
 - **Tipografia do PDF:** o PDF vetorial usa Helvetica/WinAnsi embutida nos leitores, o que
   cobre o português; símbolos fora dessa tabela aparecem como `?` no PDF (nas imagens
   PNG/JPG e no SVG as fontes do sistema continuam sendo usadas).
-- **Abrir arquivo por duplo clique / "Abrir com":** não há instalador nem associação de
-  extensão no Windows; o app abre pela linha de comando ou pelo diálogo Abrir (e aceita
-  arquivos arrastados para a janela).
+- **Abrir arquivo por duplo clique / "Abrir com":** o instalador 0.3.0 associa `.bpm`
+  (tarefa marcada por padrão) e o app aceita o caminho posicional; sem o instalador, o
+  app continua abrindo pela linha de comando e pelo diálogo Abrir e aceitando arquivos
+  arrastados. `.gflow`/`.fluxo`/`.bpmn` ainda não são associados pelo instalador.
 - **Ícone do executável:** o ícone é desenhado em tempo de execução para a janela
-  (`app_icon`), mas o `.exe` não tem ícone embutido de recurso do Windows.
+  (`app_icon`); o instalador 0.3.0 usa `installer\gutoflow.ico` nos atalhos e na
+  associação, mas o próprio `.exe` ainda não tem recurso de ícone embutido.
+- **Atualizações:** só a versão estável mais recente (`releases/latest`) é considerada;
+  não há canal beta, atualização diferencial nem rollback automático. A instalação pelo
+  próprio app é só para Windows x64; em outros sistemas o download vai pelo navegador.
+  O instalador não é assinado digitalmente (SmartScreen pode avisar) e a primeira
+  publicação depende de alguém com permissão de push criar a tag `v0.3.0`.
 - **Sem servidor de desenvolvimento:** para depurar visualmente, use `--screenshot` e leia
   o PNG gerado.
 - **Licenças e marca:** o titular dos direitos autorais está como o nome informal do git
@@ -496,14 +617,19 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. Ainda não há release
-  nem instalador publicados — o próximo passo é lançar a primeira versão no Releases.
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.3.0, o
+  instalador e o workflow de release estão prontos no repositório; a primeira release
+  pública só existe depois que a tag `v0.3.0` for enviada ao GitHub e o workflow
+  terminar.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## 13. Definição de pronto para uma mudança
 
 - [ ] `scripts\check.ps1` termina com "Tudo certo".
+- [ ] Se a mudança toca código, `scripts\build-installer.ps1` compila o instalador e gera
+      o `SHA256SUMS.txt`; números de versão, tag do workflow e CHANGELOG estão alinhados
+      quando for um lançamento.
 - [ ] Comportamento novo tem teste (unitário em `io.rs`/`model.rs` ou de interface em `tests.rs`).
 - [ ] Nenhum texto em outra língua apareceu na interface; nenhuma menção à marca antiga fora
       da tabela de compatibilidade.

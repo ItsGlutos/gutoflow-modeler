@@ -1,7 +1,8 @@
 # GutoFlow Modeler
 
 Editor de processos **BPMN 2.0** para desktop, leve e rápido, feito em Rust com egui/eframe.
-A tela é em português, o programa é um único executável e tudo funciona sem internet.
+A tela é em português e a edição funciona sem internet. O programa é um único executável;
+a única conexão é a verificação de atualizações no GitHub, que pode ser desligada.
 É um **recurso educacional aberto (REA)**: o código é livre sob licença MIT e a
 documentação é livre sob CC BY 4.0. O código público fica em
 <https://github.com/ItsGlutos/gutoflow-modeler>.
@@ -69,6 +70,84 @@ documentação é livre sob CC BY 4.0. O código público fica em
   volta ao editor. Se houver alterações não salvas, fechar a janela durante a apresentação
   pergunta antes, como no editor.
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
+- **Instalador e atualizações:** o instalador do Windows associa arquivos `.bpm`, cria
+  atalhos e traz desinstalador. Dentro do programa, **Ajuda → Verificar atualizações**
+  (ou a verificação diária) mostra uma janela quando há uma versão nova, baixa o
+  instalador oficial, confere a soma SHA-256 e atualiza o GutoFlow sem pedir senha de
+  administrador.
+
+## Instalação no Windows
+
+Requisitos: Windows 10 ou 11, 64 bits.
+
+1. Baixe o instalador mais recente, `GutoFlow-Modeler-Setup-<versão>.exe`, na página de
+   [Releases](https://github.com/ItsGlutos/gutoflow-modeler/releases) e também o
+   `SHA256SUMS.txt`.
+2. Execute o instalador. Ele instala **só para o seu usuário**, em
+   `%LOCALAPPDATA%\Programs\GutoFlow Modeler`, sem pedir senha de administrador, e cria
+   atalhos no menu Iniciar (e na área de trabalho, se você marcar a opção).
+3. Deixe marcada a opção **Abrir arquivos .bpm com o GutoFlow Modeler** para abrir
+   projetos com duplo clique. A associação pode ser desfeita depois em Configurações do
+   Windows → Aplicativos → Aplicativos padrão.
+4. Para desinstalar, use Configurações → Aplicativos → GutoFlow Modeler ou o atalho
+   **Desinstalar o GutoFlow Modeler** no menu Iniciar. Seus projetos e preferências não
+   são apagados.
+
+O instalador é distribuído **sem assinatura digital de código**. Na primeira execução, o
+Windows SmartScreen pode dizer “O Windows protegeu o computador”; clique em **Mais
+informações → Executar assim mesmo**. Para conferir o arquivo antes de abrir:
+
+```powershell
+Get-FileHash .\GutoFlow-Modeler-Setup-0.3.0.exe -Algorithm SHA256
+# compare com o hash em SHA256SUMS.txt
+```
+
+## Atualizações
+
+- **Automática:** ao abrir o GutoFlow, no máximo uma vez por dia, ele consulta as
+  versões públicas do repositório no GitHub. Se houver uma mais nova, a janela
+  **Atualização disponível** aparece dentro do próprio programa, com o número da versão
+  e as novidades. Sem novidades (ou sem internet), nada interrompe seu trabalho.
+- **Manual:** use **Ajuda → Verificar atualizações...** ou o botão **Verificar
+  atualizações** na janela **Sobre o GutoFlow Modeler**. A janela mostra “Você está
+  atualizado” quando não há versão nova.
+- **Baixar e instalar:** baixa o instalador oficial e o `SHA256SUMS.txt` por HTTPS,
+  confere a soma SHA-256 e só então abre o instalador. Se houver diagramas com
+  alterações não salvas, o GutoFlow os salva antes (se você cancelar o salvamento, nada
+  é instalado). O programa fecha, a nova versão é instalada e o GutoFlow abre de novo.
+  **Abrir no GitHub** leva à página da versão; **Depois** fecha a janela sem baixar.
+- **Privacidade:** a verificação faz só requisições ao GitHub Releases; não envia
+  diagramas, preferências nem dados pessoais. Para não verificar sozinho, desmarque
+  **Verificar atualizações automaticamente ao abrir** na própria janela. A escolha fica
+  gravada em `config.json` (`check_updates`), junto com a data da última consulta
+  (`last_update_check`).
+- **Onde o download fica:** `%TEMP%\GutoFlowModeler\updates`. O instalador baixado só é
+  executado depois de a soma SHA-256 conferir.
+- **Fora do Windows:** a janela de atualização continua disponível, mas a instalação
+  automática é feita pelo instalador do Windows; nos demais sistemas o botão
+  **Abrir no GitHub** leva à página de download.
+
+O instalador é um projeto Inno Setup em `installer\GutoFlowModeler.iss`. Ele instala o
+executável e seus documentos, registra o desinstalador, cria atalhos e associa `.bpm`.
+Para gerar localmente, com o Inno Setup 6 instalado:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
+```
+
+O resultado fica em `dist\installer\` (instalador e `SHA256SUMS.txt`). Para publicar no
+GitHub Releases, feche a seção “Não lançado” do `CHANGELOG.md`, suba a versão do
+`Cargo.toml`, faça commit na `main` e envie uma tag:
+
+```powershell
+git tag -a v0.3.0 -m "GutoFlow Modeler 0.3.0"
+git push origin v0.3.0
+```
+
+O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda a
+verificação completa, compila o instalador, gera os checksums, monta as notas a partir
+do changelog e publica os arquivos na release da tag. O workflow também pode ser
+disparado manualmente (sem publicar) para gerar o artefato.
 
 ## Opções para salvar e exportar
 
@@ -134,16 +213,18 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test                     # roda os 40 testes automáticos
+cargo test                     # roda os 53 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # verificação completa
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instalador + checksums
 ```
 
-O `check.ps1` roda formatação, Clippy, os 40 testes, o build e duas capturas reais
+Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
+O `check.ps1` roda formatação, Clippy, os 53 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa.
 
@@ -156,6 +237,7 @@ Opções de linha de comando:
 | `--export-png <arquivo.png>` | Exporta só o diagrama de exemplo, em fundo claro, e sai. |
 | `--export-jpg <arquivo.jpg>` | Exporta só o diagrama de exemplo em JPEG, em fundo claro, e sai. |
 | `--export-pdf <arquivo.pdf>` | Exporta só o diagrama de exemplo em PDF vetorial de uma página e sai. |
+| `<arquivo.bpm>` | Abre o projeto (ou `.gflow`, `.fluxo`, `.bpmn`) ao iniciar. É o que o instalador usa no duplo clique. |
 
 ```powershell
 .\target\debug\gutoflow-modeler.exe --screenshot shots\now.png
@@ -167,9 +249,11 @@ Opções de linha de comando:
 | --- | --- |
 | Projetos | Onde a pessoa salvar (extensão `.bpm`) |
 | Cópia de segurança | `nome.bpm.bak`, ao lado do projeto |
-| Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` (tema, grade, encaixe, Precisão, autosave e recentes) |
+| Preferências e recentes | `%APPDATA%\GutoFlowModeler\config.json` (tema, grade, encaixe, Precisão, autosave, recentes e atualizações) |
 | Autosave / recuperação | `%APPDATA%\GutoFlowModeler\autosave.bpm` |
 | Dados da versão anterior (só leitura/migração) | `%APPDATA%\FluxoModeler\` |
+| Instalador do GutoFlow (instalação por usuário) | `%LOCALAPPDATA%\Programs\GutoFlow Modeler` |
+| Instalador baixado pela atualização | `%TEMP%\GutoFlowModeler\updates` |
 
 ## Estrutura do projeto
 
@@ -187,8 +271,16 @@ gutoflow-modeler/
 │  ├─ screenshot-light.png     captura oficial no tema claro
 │  ├─ presentation.png         captura oficial do modo apresentação
 │  └─ ROADMAP.md               roteiro de melhorias
+├─ installer/
+│  ├─ GutoFlowModeler.iss      projeto do instalador (Inno Setup 6)
+│  ├─ gutoflow.ico             ícone procedural usado nos atalhos
+│  └─ before-install.txt       aviso mostrado antes de instalar
+├─ .github/workflows/release.yml  testes, instalador e publicação em tags v*
 ├─ scripts/
 │  ├─ check.ps1                verificação completa em um comando
+│  ├─ build-installer.ps1      gera dist\installer\*.exe e SHA256SUMS.txt
+│  ├─ release-notes.ps1        notas do release a partir do CHANGELOG.md
+│  ├─ make-icon.ps1            refaz installer\gutoflow.ico se o logotipo mudar
 │  └─ third-party.ps1          refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
 └─ src/
    ├─ main.rs                  janela, ícone, argumentos de linha de comando
@@ -202,6 +294,7 @@ gutoflow-modeler/
    ├─ props.rs                 painel direito: propriedades, verificação, histórico
    ├─ overlays.rs              diálogos, busca rápida, renomear, avisos, menus de contexto
    ├─ presentation.rs          modo apresentação: quadro somente leitura e barras nas bordas
+   ├─ updater.rs               GitHub Releases, download verificado e janela de atualização
    ├─ ui.rs                    temas, estilos e desenho de widgets
    └─ tests.rs                 testes de interface sem janela (quadro sintético)
 ```
@@ -249,9 +342,8 @@ exigir comprovação formal, um responsável jurídico pode conferir os arquivos
 
 ## Versão
 
-A versão declarada no `Cargo.toml` é **0.2.0**. Ela reúne a identidade GutoFlow Modeler,
+A versão declarada no `Cargo.toml` é **0.3.0**. Ela reúne a identidade GutoFlow Modeler,
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
 2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
-o autosave e o histórico de versões. As mudanças já incorporadas depois do lançamento
-inicial da 0.2.0 estão na seção **Não lançado** do [CHANGELOG.md](CHANGELOG.md); ainda não
-há release nem instalador publicados no GitHub.
+o autosave, o histórico de versões, o instalador do Windows e a atualização pelo GitHub
+Releases. O histórico completo está no [CHANGELOG.md](CHANGELOG.md).

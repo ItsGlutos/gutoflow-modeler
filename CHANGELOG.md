@@ -8,6 +8,44 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Nada ainda.
+
+## [0.3.0] — 22/12/2026
+
+### Adicionado
+
+- **Instalador para Windows:** `GutoFlow-Modeler-Setup-0.3.0.exe`, gerado com Inno
+  Setup por `scripts\build-installer.ps1`. Instala só para o usuário atual (sem UAC),
+  em `%LOCALAPPDATA%\Programs\GutoFlow Modeler`, cria atalhos no menu Iniciar e um
+  atalho opcional na área de trabalho, instala guia, licenças e capturas, e traz
+  desinstalador. O instalador é leve, não pede senha de administrador e ainda não tem
+  assinatura digital de código.
+- **Abrir projeto por duplo clique:** o instalador associa arquivos `.bpm` ao GutoFlow
+  Modeler (tarefa marcada por padrão). O executável aceita o caminho do projeto como
+  argumento posicional e abre o arquivo na inicialização; ao desinstalar, a associação
+  só é removida se ainda apontar para o GutoFlow.
+- **Atualizações ligadas ao GitHub Releases:** o aplicativo consulta
+  `releases/latest` no repositório oficial, no máximo uma vez por dia, e abre uma
+  janela própria quando há uma versão mais nova. Em **Ajuda → Verificar atualizações**
+  (ou no botão da janela **Sobre**), a verificação pode ser feita a qualquer momento.
+  A janela mostra a versão atual, a nova versão e as novidades, e oferece **Baixar e
+  instalar**, **Abrir no GitHub** ou **Depois**.
+- **Atualização em três passos:** o botão **Baixar e instalar** baixa o instalador
+  oficial e o `SHA256SUMS.txt` por HTTPS, confere a soma SHA-256 e só então abre o
+  instalador. Se houver diagramas com alterações não salvas, eles são salvos antes; o
+  GutoFlow fecha, a nova versão é instalada e o programa abre de novo. As verificações
+  fazem só requisições ao GitHub (sem telemetria nem envio de diagramas) e podem ser
+  desligadas na própria janela de atualização; a preferência fica em `config.json`
+  (`check_updates` e `last_update_check`). O download fica em
+  `%TEMP%\GutoFlowModeler\updates`.
+- **Publicação automática no GitHub Releases:** `.github/workflows/release.yml` roda a
+  verificação completa, compila o instalador, gera o `SHA256SUMS.txt`, monta as notas a
+  partir deste changelog (`scripts\release-notes.ps1`) e publica instalador e checksums
+  na release da tag `vX.Y.Z`. Também pode ser executado manualmente para gerar o
+  artefato sem publicar.
+- **Ícone do instalador:** `installer\gutoflow.ico`, desenhado por
+  `scripts\make-icon.ps1` a partir do mesmo logotipo procedural do aplicativo; é usado
+  nos atalhos, no desinstalador e na associação de `.bpm`.
 - **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
   apresentação** ou **F5** escondem menus, painéis e barras de edição e deixam só o
   diagrama, ajustado à tela. O quadro fica somente para leitura: arrastar move a tela,
@@ -109,6 +147,14 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - O **!** de cruzamento entre setas só aparece em cruzamentos perpendiculares
   (vertical × horizontal ou horizontal × vertical); sobreposições no mesmo sentido
   deixaram de ser sinalizadas.
+
+### Notas da versão
+
+- A versão do crate/binário passa a ser **0.3.0**. A atualização pelo próprio
+  aplicativo usa a API HTTPS do GitHub por meio do WinHTTP do Windows e um SHA-256
+  interno; nenhuma dependência Rust nova foi adicionada.
+- O total de testes automáticos passa a ser 53 (os 40 anteriores, 12 do atualizador e 1
+  dos argumentos de linha de comando).
 
 ## [0.2.0] — 21/12/2026
 
