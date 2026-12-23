@@ -1,5 +1,6 @@
 # Build artifacts
 /target/
+/dist/
 
 # Local captures and scratch screenshots (docs/screenshot.png is the tracked one)
 /shots/

@@ -6,6 +6,7 @@ use crate::io;
 use crate::model::*;
 use crate::routing;
 use crate::ui::*;
+use crate::updater;
 use eframe::egui::{self, vec2, Color32, Context, Frame, Key, Pos2, Ui};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -146,6 +147,10 @@ pub struct App {
     pub toasts: Vec<Toast>,
     pub show_help: bool,
     pub show_about: bool,
+    /// GitHub Releases check/download state and the in-app update window.
+    pub updater: updater::Updater,
+    /// False in tests, batch modes and screenshots; the real app enables it on startup.
+    pub allow_update_checks: bool,
     pub autosave: bool,
     pub last_autosave: Instant,
     pub autosaved_label: Option<String>,
@@ -182,9 +187,13 @@ impl App {
         shot_path: Option<PathBuf>,
         export_image: Option<(PathBuf, RasterFormat)>,
         start_in_presentation: bool,
+        initial_file: Option<PathBuf>,
     ) -> Self {
         let cfg = io::load_config();
         let mut app = Self::from_config(&cc.egui_ctx, cfg, shot_path, export_image, true);
+        if let Some(path) = initial_file {
+            app.open_path(path);
+        }
         if start_in_presentation && app.shot.is_some() {
             app.presenting = true;
             app.presentation = crate::presentation::Presentation::starting();
@@ -235,6 +244,8 @@ impl App {
             toasts: Vec::new(),
             show_help: false,
             show_about: false,
+            updater: updater::Updater::new(cfg.check_updates, cfg.last_update_check),
+            allow_update_checks: allow_recovery && !is_shot,
             autosave: cfg.autosave && !is_shot,
             last_autosave: Instant::now(),
             autosaved_label: None,
@@ -315,6 +326,8 @@ impl App {
             snap: self.snap,
             precision: self.precision,
             theme: self.theme,
+            check_updates: self.updater.auto_check,
+            last_update_check: self.updater.last_check,
         };
         io::save_config(&cfg);
     }
@@ -1397,6 +1410,59 @@ impl App {
             self.enter_presentation(ctx);
         }
     }
+
+    fn handle_update_action(&mut self, ctx: &Context, action: updater::UpdateAction) {
+        match action {
+            updater::UpdateAction::None => {}
+            updater::UpdateAction::Check => self.updater.start_check(true, ctx),
+            updater::UpdateAction::Download => self.updater.start_download(ctx),
+            updater::UpdateAction::OpenRelease(url) => {
+                if let Err(error) = updater::open_release_page(&url) {
+                    self.toast(&error, ToastKind::Error);
+                }
+            }
+            updater::UpdateAction::Install(path) => self.install_update(ctx, &path, false),
+            updater::UpdateAction::SaveAndInstall(path) => self.install_update(ctx, &path, true),
+            updater::UpdateAction::Close => self.updater.close(),
+            updater::UpdateAction::PreferencesChanged => self.persist_config(),
+        }
+    }
+
+    fn install_update(&mut self, ctx: &Context, path: &Path, save_first: bool) {
+        if save_first {
+            let dirty: Vec<usize> = self
+                .docs
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.dirty)
+                .map(|(i, _)| i)
+                .collect();
+            for index in dirty {
+                if index >= self.docs.len() || !self.docs[index].dirty {
+                    continue;
+                }
+                self.active = index;
+                self.save_active(false);
+                // Cancelling a Save As dialog leaves the document dirty: do not install.
+                if self.docs.get(index).map(|d| d.dirty).unwrap_or(true) {
+                    return;
+                }
+            }
+        }
+        if self.docs.iter().any(|d| d.dirty) {
+            return;
+        }
+        match updater::run_installer(path) {
+            Ok(()) => {
+                self.updater.installing();
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(error) => {
+                self.updater.fail_install(error);
+            }
+        }
+    }
 }
 
 impl App {
@@ -1426,6 +1492,11 @@ impl App {
         }
         self.handle_shortcuts(ctx);
         self.autosave_tick();
+        if self.updater.poll(ctx) {
+            self.persist_config();
+        }
+        self.updater
+            .auto_tick(ctx, self.allow_update_checks && !self.presenting);
 
         if self.presenting {
             self.presentation_frame(ctx);
@@ -1484,6 +1555,9 @@ impl App {
 
         self.overlays(ctx);
         self.windows(ctx);
+        let dirty_docs = self.docs.iter().filter(|d| d.dirty).count();
+        let update_action = self.updater.ui(ctx, dirty_docs);
+        self.handle_update_action(ctx, update_action);
 
         // Repaint continuously only while a drag is in progress (for live
         // alignment guides, route handles and the palette-drop blur). Idle

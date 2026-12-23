@@ -1212,6 +1212,11 @@ impl App {
 
     pub fn menu_ajuda(&mut self, ui: &mut Ui) {
         ui.set_min_width(210.0);
+        if ui.button("Verificar atualizações...").clicked() {
+            ui.close_menu();
+            self.updater.start_check(true, ui.ctx());
+        }
+        ui.separator();
         if ui.button("Atalhos e dicas").clicked() {
             ui.close_menu();
             self.show_help = true;

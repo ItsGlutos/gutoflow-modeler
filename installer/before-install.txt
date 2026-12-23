@@ -1,0 +1,14 @@
+﻿GutoFlow Modeler
+
+O assistente vai instalar o GutoFlow Modeler para o seu usuário do Windows, sem pedir senha de administrador.
+
+O que será instalado:
+- O programa e os atalhos no menu Iniciar (atalho opcional na área de trabalho).
+- A associação de arquivos .bpm com o GutoFlow Modeler, se a opção estiver marcada.
+- O guia, o histórico de versões e os avisos de licença.
+
+Seus projetos .bpm, .gflow, .fluxo, .bpmn e suas preferências não são alterados. Para atualizar, use Ajuda > Verificar atualizações dentro do próprio programa: ele baixa o instalador oficial, confere a soma SHA-256 e reinicia o GutoFlow já atualizado.
+
+Para desinstalar, use Configurações > Aplicativos > GutoFlow Modeler ou o atalho "Desinstalar" no menu Iniciar. O instalador é distribuído sem assinatura digital de código; na primeira execução o Windows SmartScreen pode pedir confirmação.
+
+Licença do código: MIT. Licença da documentação: CC BY 4.0.

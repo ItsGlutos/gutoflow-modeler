@@ -970,6 +970,7 @@ impl App {
 
         if self.show_about {
             let mut open = true;
+            let mut check_updates = false;
             egui::Window::new("Sobre o GutoFlow Modeler")
                 .open(&mut open)
                 .collapsible(false)
@@ -998,8 +999,22 @@ impl App {
                             .size(12.5)
                             .color(t.text),
                     );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("Atualizações: o GutoFlow consulta o GitHub Releases e avisa aqui dentro quando há uma versão nova.")
+                            .size(12.0)
+                            .color(t.muted),
+                    );
+                    ui.add_space(6.0);
+                    if soft_button(ui, "Verificar atualizações").clicked() {
+                        check_updates = true;
+                    }
                 });
             self.show_about = open;
+            if check_updates {
+                self.show_about = false;
+                self.updater.start_check(true, ctx);
+            }
         }
 
         if self.exit_prompt {

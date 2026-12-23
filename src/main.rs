@@ -14,6 +14,7 @@ mod routing;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod updater;
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -39,6 +40,48 @@ fn parse_arg(name: &str) -> Option<PathBuf> {
         i += 1;
     }
     None
+}
+
+/// First free argument that is not an option or an option's value. The installer
+/// registers `gutoflow-modeler.exe "%1"` for `.bpm` files, so double-clicking a
+/// project hands its path to the running window as a positional argument.
+fn positional_file_from(args: &[String]) -> Option<PathBuf> {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let takes_value = matches!(
+            arg.as_str(),
+            "--screenshot"
+                | "--screenshot-presentation"
+                | "--export-pdf"
+                | "--export-png"
+                | "--export-jpg"
+        );
+        if takes_value {
+            i += 2;
+            continue;
+        }
+        if arg == "--" {
+            return args.get(i + 1).map(PathBuf::from);
+        }
+        if arg.starts_with("--screenshot=")
+            || arg.starts_with("--screenshot-presentation=")
+            || arg.starts_with("--export-pdf=")
+            || arg.starts_with("--export-png=")
+            || arg.starts_with("--export-jpg=")
+            || arg.starts_with('-')
+        {
+            i += 1;
+            continue;
+        }
+        return Some(PathBuf::from(arg));
+    }
+    None
+}
+
+fn positional_file() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    positional_file_from(&args)
 }
 
 fn app_icon() -> egui::IconData {
@@ -121,6 +164,7 @@ fn main() -> eframe::Result {
         .map(|path| (path, app::RasterFormat::Png))
         .or_else(|| parse_arg("--export-jpg").map(|path| (path, app::RasterFormat::Jpg)));
     let unattended = shot.is_some() || export_image.is_some();
+    let initial_file = if unattended { None } else { positional_file() };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(APP_NAME)
         .with_inner_size([1500.0, 940.0])
@@ -153,7 +197,41 @@ fn main() -> eframe::Result {
                 shot,
                 export_image,
                 start_in_presentation,
+                initial_file,
             )))
         }),
     )
+}
+
+#[cfg(test)]
+mod arg_tests {
+    use super::*;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn positional_project_path_skips_options_and_their_values() {
+        assert_eq!(
+            positional_file_from(&args(&["C:\\Fluxos\\compras.bpm"])),
+            Some(PathBuf::from("C:\\Fluxos\\compras.bpm"))
+        );
+        assert_eq!(
+            positional_file_from(&args(&["--screenshot", "shot.png", "projeto.bpm"])),
+            Some(PathBuf::from("projeto.bpm"))
+        );
+        assert_eq!(
+            positional_file_from(&args(&[
+                "--export-png=fora.png",
+                "--screenshot-presentation"
+            ])),
+            None
+        );
+        assert_eq!(
+            positional_file_from(&args(&["--", "-comeca-com-traco.bpm"])),
+            Some(PathBuf::from("-comeca-com-traco.bpm"))
+        );
+        assert_eq!(positional_file_from(&args(&[])), None);
+    }
 }

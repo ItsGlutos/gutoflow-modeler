@@ -1539,6 +1539,12 @@ pub struct Config {
     /// original dark theme.
     #[serde(default)]
     pub theme: Theme,
+    /// Checks the public GitHub Releases feed at most once a day on startup.
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
+    /// Unix time of the last completed update check (0 means never checked).
+    #[serde(default)]
+    pub last_update_check: i64,
 }
 
 impl Default for Config {
@@ -1550,6 +1556,8 @@ impl Default for Config {
             snap: true,
             precision: false,
             theme: Theme::Dark,
+            check_updates: true,
+            last_update_check: 0,
         }
     }
 }
@@ -1815,6 +1823,11 @@ mod tests {
             cfg.theme,
             Theme::Dark,
             "old configs without a theme keep the original dark look"
+        );
+        assert!(cfg.check_updates, "old configs keep daily update checks on");
+        assert_eq!(
+            cfg.last_update_check, 0,
+            "old configs have never completed an update check"
         );
         fs::write(&cfg_path, r#"{"precision":true}"#).unwrap();
         let cfg = read_config_file(&cfg_path).unwrap();

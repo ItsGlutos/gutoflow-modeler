@@ -48,6 +48,8 @@ impl Harness {
             snap: true,
             precision: false,
             theme: ui::Theme::Dark,
+            check_updates: false,
+            last_update_check: 0,
         };
         let app = App::from_config(&ctx, cfg, None, None, false);
         let mut h = Self {
@@ -675,6 +677,8 @@ fn large_diagram_stays_responsive_and_consistent() {
         snap: true,
         precision: false,
         theme: ui::Theme::Dark,
+        check_updates: false,
+        last_update_check: 0,
     };
     let mut app = App::from_config(&ctx, cfg, None, None, false);
     app.docs[0].diagram = d;
@@ -1170,6 +1174,8 @@ fn startup_with_precision_enabled_replans_the_sample_before_the_first_frame() {
         snap: true,
         precision: true,
         theme: ui::Theme::Dark,
+        check_updates: false,
+        last_update_check: 0,
     };
     let mut app = App::from_config(&ctx, cfg, None, None, false);
     assert!(
