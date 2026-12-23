@@ -105,7 +105,7 @@ Windows SmartScreen pode dizer “O Windows protegeu o computador”; clique em 
 informações → Executar assim mesmo**. Para conferir o arquivo antes de abrir:
 
 ```powershell
-Get-FileHash .\GutoFlow-Modeler-Setup-0.4.0.exe -Algorithm SHA256
+Get-FileHash .\GutoFlow-Modeler-Setup-0.5.0.exe -Algorithm SHA256
 # compare com o hash em SHA256SUMS.txt
 ```
 
@@ -153,8 +153,8 @@ GitHub Releases, feche a seção “Não lançado” do `CHANGELOG.md`, suba a v
 `Cargo.toml`, faça commit na `main` e envie uma tag:
 
 ```powershell
-git tag -a v0.4.0 -m "GutoFlow Modeler 0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "GutoFlow Modeler 0.5.0"
+git push origin v0.5.0
 ```
 
 O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda formatação,
@@ -230,7 +230,10 @@ salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 
 ## Segurança
 
-O GutoFlow trata todo documento aberto como não confiável. As principais proteções são:
+O GutoFlow trata todo documento aberto como não confiável. A versão **0.5.0** é o
+primeiro instalador a incluir as correções e mitigações da auditoria de 23/12/2026; a
+0.4.0 foi publicada antes da revisão e não contém essas proteções. As principais
+proteções são:
 
 - **Limites de importação:** projeto/autosave até 64 MiB, BPMN/XML até 16 MiB, config
   até 1 MiB, pacote de autosave com até 256 abas, até 2.000 elementos, 3.000 conexões,
@@ -256,8 +259,9 @@ O GutoFlow trata todo documento aberto como não confiável. As principais prote
   `check.ps1` e o build do instalador usam `--locked`.
 
 O modelo de ameaças completo, como relatar vulnerabilidades e os riscos residuais estão
-em [`SECURITY.md`](SECURITY.md); os achados da auditoria de 23/12/2026 e as correções
-aplicadas estão em [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
+em [`SECURITY.md`](SECURITY.md); os achados da auditoria de 23/12/2026, o que foi
+corrigido em cada ponto e o que continua pendente estão em
+[`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
 
 ## Como usar
 
@@ -426,10 +430,12 @@ exigir comprovação formal, um responsável jurídico pode conferir os arquivos
 
 ## Versão
 
-A versão declarada no `Cargo.toml` é **0.4.0**. Ela reúne a identidade GutoFlow Modeler,
+A versão declarada no `Cargo.toml` é **0.5.0**. Ela reúne a identidade GutoFlow Modeler,
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
 2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
-o autosave, o histórico de versões, a importação de arquivos do Bizagi Modeler, o
-instalador do Windows e a atualização pelo GitHub Releases. A versão 0.4.0 está
-publicada em <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.4.0>. O histórico completo
+o autosave de todas as abas sujas, o histórico de versões, a importação de arquivos do
+Bizagi Modeler, a criação encadeada arrastando o novo tipo e as setas em tempo real
+durante o arraste, o instalador do Windows e a atualização pelo GitHub Releases. A versão
+0.5.0 inclui as correções de segurança da auditoria de 23/12/2026 e está publicada em
+<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.5.0>. O histórico completo
 está no [CHANGELOG.md](CHANGELOG.md).

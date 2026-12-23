@@ -1,8 +1,10 @@
 # Auditoria de segurança — GutoFlow Modeler (23/12/2026)
 
-Este é o registro da auditoria de segurança pesada feita na árvore de desenvolvimento da
-versão **0.4.0**, com correções aplicadas e testes de regressão. A política geral e as
-medidas vigentes estão em [`../SECURITY.md`](../SECURITY.md).
+Este é o registro da auditoria de segurança pesada feita na árvore de desenvolvimento que
+antecedeu a versão **0.5.0**, com correções aplicadas e testes de regressão. A 0.5.0 é o
+primeiro instalador a incluir essas correções; a 0.4.0 já estava publicada antes da
+auditoria e não contém as proteções de F-01 a F-15. A política geral e as medidas vigentes
+estão em [`../SECURITY.md`](../SECURITY.md).
 
 ## Escopo e método
 
@@ -50,6 +52,19 @@ em seguida com pacote retrocompatível e teste headless.
 | F-14 | Baixa | Alta | IDs duplicados, `next_id` estourando, NaN/inf e caracteres inválidos em XML | **Corrigido** |
 | F-15 | Baixa | Alta | Autosave guarda só a aba ativa (perda de dados não adversarial) | **Corrigido** |
 | F-16 | Info | Alta | Ferramentas de desenvolvimento e fixação de dependências | **Mitigado/documentado** |
+
+### Entrega no instalador 0.5.0
+
+A versão 0.5.0 reúne as correções e mitigações desta auditoria, o autosave de todas as
+abas sujas (F-15), a importação do Bizagi e a criação de elementos arrastando o tipo até
+o quadro. O autosave multiabas foi acrescentado depois das correções iniciais, com um
+pacote próprio (`gutoflow-autosave` v1), limite de 256 abas/64 MiB e leitura de cada
+diagrama pelo mesmo `validate_diagram`; os autosaves antigos de aba única continuam
+aceitos como fallback. A release é gerada pelo workflow endurecido descrito em
+`SECURITY.md`, que repete
+formatação, Clippy, os 74 testes e o build antes de gerar e publicar o instalador e o
+`SHA256SUMS.txt`. O instalador inclui este relatório e o aviso de que não possui assinatura
+digital (risco residual F-10).
 
 ## Achados e correções
 
@@ -225,6 +240,10 @@ conferência do checksum do artefato antes de publicar; Inno Setup sem versão f
 - O job `publish` não faz checkout do código (só baixa o artefato) e só roda com
   `github.event_name == 'push'`.
 - Passo `sha256sum -c SHA256SUMS.txt` antes de `gh release create/edit`.
+- O manifesto de checksums é gerado em ASCII com quebra LF; durante a preparação da
+  0.5.0, um teste com o `sha256sum` do Git para Windows confirmou que o CRLF anterior
+  fazia o comando procurar `GutoFlow-Modeler-Setup-0.5.0.exe\r` e falhar. O gerador foi
+  corrigido para LF antes da publicação.
 - Fallback do Chocolatey fixado em `innosetup --version=6.7.1`.
 - `scripts\check.ps1` usa `--locked` em clippy/test/build.
 

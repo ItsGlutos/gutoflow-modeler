@@ -4,13 +4,16 @@ Todas as mudanças visíveis para quem usa o GutoFlow Modeler ficam registradas 
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e a versão
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [0.5.0] — 23/12/2026
 
 ### Segurança
 
 - **Auditoria de segurança pesada (23/12/2026):** revisão independente com agente
   hacker ético somente leitura e correções aplicadas. Documento completo em
   `SECURITY.md` e achados/correções em `docs/SECURITY-AUDIT.md`.
+- **Primeira versão com as correções da auditoria:** a 0.4.0 foi publicada antes da
+  revisão de segurança e não contém estas proteções. Quem ainda usa a 0.4.0 deve
+  instalar a 0.5.0.
 - **Importação de documentos hostis:** limites de bytes e de estrutura (projeto/autosave
   64 MiB, BPMN 16 MiB, config 1 MiB, 2.000 elementos, 3.000 conexões, 500 raias, 512
   waypoints), XML sem DTD e com limite de nós, limites por página/total no Bizagi e

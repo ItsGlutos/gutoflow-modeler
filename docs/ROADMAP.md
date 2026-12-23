@@ -16,7 +16,7 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,
   autosave de todas as abas sujas (com fallback para autosaves antigos) e histórico de
   versões.
-- **Instalação e atualização:** versão 0.4.0, instalador Inno Setup por usuário
+- **Instalação e atualização:** versão 0.5.0, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
   Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
   download HTTPS sem downgrade, URL final oficial, instalador exato da versão, checksum
@@ -24,29 +24,31 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   silenciosa e reabertura. Workflow `.github/workflows/release.yml` com permissões
   mínimas por job, actions fixadas por SHA, tag via ambiente, publicação apenas em push
   de tag `vX.Y.Z` e conferência de checksum antes de publicar.
-- **Segurança:** auditoria de 23/12/2026 concluída (veja `SECURITY.md` e
+- **Segurança:** auditoria de 23/12/2026 concluída e publicada pela primeira vez na 0.5.0
+  (veja `SECURITY.md` e
   `docs/SECURITY-AUDIT.md`): limites de importação e de XML/ZIP, validação de geometria e
   IDs, grade limitada, CSV sem fórmulas, escrita atômica com temporários exclusivos,
   autosave multiabas com leitura dos autosaves antigos, atualizador endurecido e workflow
-  de release com privilégio mínimo. Risco residual: assinatura digital do instalador e da
-  atualização (F-10), adiada para um próximo momento.
+  de release com privilégio mínimo. A 0.4.0 foi publicada antes da auditoria e não contém
+  essas correções. Risco residual: assinatura digital do instalador e da atualização
+  (F-10), adiada para um próximo momento.
 - **Qualidade:** 74 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
-- **Publicação:** a versão 0.4.0 está publicada no GitHub Releases (tag `v0.4.0`) com o
-  instalador e o `SHA256SUMS.txt`; o workflow de release está validado para as próximas
-  tags `vX.Y.Z`.
+- **Publicação:** a versão 0.5.0 está publicada no GitHub Releases (tag `v0.5.0`) com o
+  instalador, o `SHA256SUMS.txt` e as notas; o workflow de release segue validado para as
+  próximas tags `vX.Y.Z`.
 
 ## Primeiro: lançar e ouvir quem usa
 
 1. Conferir a release publicada em
-   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.4.0> (instalador,
+   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.5.0> (instalador,
    `SHA256SUMS.txt` e notas) e pedir para a pessoa instalar pelo
-   `GutoFlow-Modeler-Setup-0.4.0.exe` em um perfil
+   `GutoFlow-Modeler-Setup-0.5.0.exe` em um perfil
    limpo, abrir um `.bpm` por duplo clique, desinstalar e reinstalar. Confirmar que o
    aviso do SmartScreen (instalador sem assinatura) ficou claro.
-2. Preparar uma 0.4.1 de teste e confirmar de ponta a ponta:
+2. Preparar uma versão de teste (por exemplo, 0.5.1) e confirmar de ponta a ponta:
    aviso diário, janela de atualização, download, checksum, salvar abas sujas,
    fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir no GitHub”,
    “Depois”, desligar a verificação automática e ficar sem internet.

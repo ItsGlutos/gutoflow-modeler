@@ -88,9 +88,11 @@ if (-not (Test-Path $setup)) {
 
 $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
 $sumsFile = Join-Path $OutputDir "SHA256SUMS.txt"
+# The Linux publish job checks this file with GNU sha256sum, which treats a
+# trailing CR as part of the file name. Keep the manifest LF-only.
 [System.IO.File]::WriteAllText(
     $sumsFile,
-    "$hash  $setupName`r`n",
+    "$hash  $setupName`n",
     (New-Object System.Text.ASCIIEncoding)
 )
 $sizeMb = [Math]::Round((Get-Item $setup).Length / 1MB, 2)

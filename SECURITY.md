@@ -5,10 +5,14 @@ implementadas e os riscos residuais conhecidos do **GutoFlow Modeler**. Ele acom
 código do repositório e deve ser atualizado sempre que uma mudança alterar entradas,
 gravação de arquivos, atualização, instalador, workflow de publicação ou dependências.
 
-- Versão documentada: **0.4.0** (árvore de desenvolvimento).
+- Versão documentada: **0.5.0** (release de 23/12/2026).
 - Data da última auditoria: **23/12/2026**.
 - Relatório detalhado dos achados e correções: [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
 - Código sob licença MIT; documentação sob CC BY 4.0 (`LICENSE`, `LICENSE-DOCS.md`).
+
+A versão 0.5.0 é o primeiro instalador a conter as correções da auditoria de 23/12/2026.
+A 0.4.0 foi publicada antes da revisão de segurança e não contém as proteções descritas
+aqui para F-01 a F-15; quem ainda usa a 0.4.0 deve atualizar.
 
 ## Como relatar uma vulnerabilidade
 
@@ -155,10 +159,15 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
   actions fixadas por SHA de commit (`checkout`, `upload-artifact`, `download-artifact`);
   nome da tag passado por variável de ambiente, nunca interpolado no script; publicação
   apenas em `push` de tag `v*` (execução manual não publica); `sha256sum -c` antes do
-  upload; Inno Setup instalado em versão fixada (`6.7.1`) quando ausente.
+  upload; Inno Setup instalado em versão fixada (`6.7.1`) quando ausente. O
+  `SHA256SUMS.txt` é gravado em ASCII com quebra LF (o `sha256sum` do Linux interpretaria
+  um CR final como parte do nome do instalador).
 - **Dependências:** as 9 dependências diretas estão fixadas com `=` nas versões exatas do
   `Cargo.lock`; `scripts\check.ps1` e o build do instalador usam `--locked`; o perfil de
   release liga `overflow-checks`.
+- **Transparência no instalador:** `before-install.txt` informa que o instalador não tem
+  assinatura digital, que a instalação é por usuário e que projetos e preferências não
+  são alterados. O pacote inclui `SECURITY.md` e `docs/SECURITY-AUDIT.md`.
 - **Sem segredos no código:** não há chaves, tokens ou senhas; os testes não acessam a
   rede. O code signing ainda não existe (ver riscos residuais).
 
@@ -172,14 +181,21 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
   projeto/config, autosave multiabas e fallback legado, diretório de download exclusivo,
   reverificação do instalador, nomes reservados e laço de grade limitado.
 - Antes de cada release, rode também `scripts\build-installer.ps1` e confira o
-  `SHA256SUMS.txt` gerado.
+  `SHA256SUMS.txt` gerado. Na publicação da 0.5.0, o workflow de release repete
+  formatação, Clippy, os 74 testes e o build no Windows, e só depois gera e envia o
+  instalador e os checksums.
 
-## Resultado da auditoria de 23/12/2026
+## Resultado da auditoria de 23/12/2026 (publicado na 0.5.0)
 
 A auditoria combinou revisão de código e testes locais sem rede, com um subagente
 independente no papel de hacker ético somente leitura. Nenhum caminho de execução remota
 sem autenticação foi encontrado. Os achados e o estado final estão detalhados em
-[`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md); resumo:
+[`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md). Ela foi feita depois da publicação da
+0.4.0 e antes da 0.5.0: os achados F-01 a F-16, com as correções e mitigações descritas
+no relatório, chegam ao instalador pela primeira vez na 0.5.0. O instalador continua sem
+assinatura (F-10).
+
+Resumo:
 
 | ID | Severidade | Assunto | Estado |
 | --- | --- | --- | --- |

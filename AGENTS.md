@@ -16,7 +16,7 @@ JPG / PDF / CSV, autosave,
 recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
 somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 
-- Versão atual: **0.4.0** (`Cargo.toml`).
+- Versão atual: **0.5.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
@@ -91,7 +91,7 @@ cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots  # só fmt, Clippy, testes e build (CI sem OpenGL 2.0)
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
-powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.4.0  # notas a partir do CHANGELOG
+powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.5.0  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
@@ -432,7 +432,8 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   inclui o `.exe`, `gutoflow.ico`, README, CHANGELOG, licenças, AGENTS, `SECURITY.md`,
   `docs\*.png`, `docs\ROADMAP.md` e `docs\SECURITY-AUDIT.md`. Saída:
   `dist\installer\GutoFlow-Modeler-Setup-<versão>.exe` e `SHA256SUMS.txt` (formato
-  `sha256  nome.exe`, ASCII, uma linha).
+  `sha256  nome.exe`, ASCII, uma linha terminada em LF — o `sha256sum -c` do job Linux
+  trata CR como parte do nome do arquivo e falharia).
 - **Nomes acoplados:** o atualizador procura `GutoFlow-Modeler-Setup-<versão>.exe` e
   `SHA256SUMS.txt` entre os assets da release. Se mudar qualquer um dos nomes, mude
   `INSTALLER_PREFIX`/`CHECKSUMS_NAME` em `updater.rs`, o `.iss`, o workflow e o
@@ -718,12 +719,12 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
 - **Tipografia do PDF:** o PDF vetorial usa Helvetica/WinAnsi embutida nos leitores, o que
   cobre o português; símbolos fora dessa tabela aparecem como `?` no PDF (nas imagens
   PNG/JPG e no SVG as fontes do sistema continuam sendo usadas).
-- **Abrir arquivo por duplo clique / "Abrir com":** o instalador 0.4.0 associa `.bpm`
+- **Abrir arquivo por duplo clique / "Abrir com":** o instalador associa `.bpm`
   (tarefa marcada por padrão) e o app aceita o caminho posicional; sem o instalador, o
   app continua abrindo pela linha de comando e pelo diálogo Abrir e aceitando arquivos
   arrastados. `.gflow`/`.fluxo`/`.bpmn` ainda não são associados pelo instalador.
 - **Ícone do executável:** o ícone é desenhado em tempo de execução para a janela
-  (`app_icon`); o instalador 0.4.0 usa `installer\gutoflow.ico` nos atalhos e na
+  (`app_icon`); o instalador usa `installer\gutoflow.ico` nos atalhos e na
   associação, mas o próprio `.exe` ainda não tem recurso de ícone embutido.
 - **Atualizações:** só a versão estável mais recente (`releases/latest`) é considerada;
   não há canal beta, atualização diferencial nem rollback automático. A instalação pelo
@@ -736,9 +737,9 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.4.0 foi
-  publicada no GitHub Releases em 23/12/2026 (tag `v0.4.0`, instalador e
-  `SHA256SUMS.txt`); o workflow de release continua sendo o caminho para as próximas
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.5.0 é a
+  atual, com tag `v0.5.0` e instalador publicado no GitHub Releases em 23/12/2026; a 0.4.0
+  continua no histórico. O workflow de release segue sendo o caminho para as próximas
   versões.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
