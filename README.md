@@ -87,9 +87,12 @@ documentação é livre sob CC BY 4.0. O código público fica em
 
 Requisitos: Windows 10 ou 11, 64 bits.
 
-1. Baixe o instalador mais recente, `GutoFlow-Modeler-Setup-<versão>.exe`, na página de
-   [Releases](https://github.com/ItsGlutos/gutoflow-modeler/releases) e também o
-   `SHA256SUMS.txt`.
+**Baixar direto da release (versão 0.5.0):**
+[GutoFlow-Modeler-Setup-0.5.0.exe](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.5.0/GutoFlow-Modeler-Setup-0.5.0.exe)
+· [SHA256SUMS.txt](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.5.0/SHA256SUMS.txt)
+
+1. Baixe o instalador acima e o `SHA256SUMS.txt`; para outras versões, veja a página de
+   [Releases](https://github.com/ItsGlutos/gutoflow-modeler/releases).
 2. Execute o instalador. Ele instala **só para o seu usuário**, em
    `%LOCALAPPDATA%\Programs\GutoFlow Modeler`, sem pedir senha de administrador, e cria
    atalhos no menu Iniciar (e na área de trabalho, se você marcar a opção).
