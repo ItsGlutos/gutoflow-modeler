@@ -4,6 +4,15 @@ Todas as mudanças visíveis para quem usa o GutoFlow Modeler ficam registradas 
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e a versão
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+
+- **Documentação:** removida a rotulagem incorreta do projeto como "recurso educacional
+  aberto (REA)". O GutoFlow Modeler é um projeto de código aberto (código MIT e
+  documentação CC BY 4.0); neste repositório, REA é somente a skill/MCP de engenharia
+  reversa `reverse-engineer-anything`.
+
 ## [0.5.0] — 23/12/2026
 
 ### Segurança
@@ -198,13 +207,12 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   (DI), exportados em SVG/PNG/JPG/PDF e reabrem iguais. Projetos e preferências antigos
   continuam abrindo; os novos campos são opcionais e a preferência `precision` entra
   desligada por padrão.
-- **Licenças abertas de recurso educacional aberto (REA):** código sob MIT (`LICENSE`,
+- **Licenças abertas:** código sob MIT (`LICENSE`,
   campo `license` no `Cargo.toml` e linha SPDX nos arquivos de `src/` e `scripts/`),
   documentação sob CC BY 4.0 com o texto legal em português (`LICENSE-DOCS.md`) e avisos
   de terceiros com as licenças de todos os pacotes e das fontes embutidas
   (`THIRD_PARTY_NOTICES.md`, refeito por `scripts/third-party.ps1`).
-- Seção "Licença e uso como recurso educacional aberto (REA)" no `README.md` e regras de
-  licença no `AGENTS.md`.
+- Seção "Licença" no `README.md` e regras de licença no `AGENTS.md`.
 - **Repositório público:** <https://github.com/ItsGlutos/gutoflow-modeler>, com o código
   sob MIT e a documentação sob CC BY 4.0.
 

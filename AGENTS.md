@@ -21,7 +21,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
   única rede é a verificação opcional de atualizações no GitHub.
-- É um **recurso educacional aberto (REA)**: código sob **MIT** e documentação sob
+- É um projeto de **código aberto**: código sob **MIT** e documentação sob
   **CC BY 4.0**, titular **ItsGlutos** (veja `LICENSE`, `LICENSE-DOCS.md` e
   `THIRD_PARTY_NOTICES.md`).
 
@@ -66,7 +66,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
    As dependências diretas ficam fixadas com `=` nas versões exatas do `Cargo.lock`.
    Se adicionar, fixe a versão no `Cargo.toml`, rode os testes e explique no commit por
    que ela vale o peso.
-9. **Licenças e REA:** não remova `LICENSE` (MIT), `LICENSE-DOCS.md` (CC BY 4.0) nem
+9. **Licenças:** não remova `LICENSE` (MIT), `LICENSE-DOCS.md` (CC BY 4.0) nem
    `THIRD_PARTY_NOTICES.md`. Código novo entra sob MIT (mantenha a linha
    `SPDX-License-Identifier: MIT` no topo dos arquivos); documentação entra sob CC BY 4.0.
    Só aceite dependência ou arquivo de terceiros com licença compatível (MIT, Apache-2.0,
@@ -74,7 +74,9 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
    `Cargo.toml`/`Cargo.lock`, rode `scripts\third-party.ps1` e versione o
    `THIRD_PARTY_NOTICES.md` atualizado. Nunca copie imagem, ícone, texto ou código de
    terceiros (muito menos do Bizagi) sem licença e registro; os ícones atuais são
-   desenhados por código.
+   desenhados por código. **REA** neste repositório é apenas a sigla da skill/MCP
+   `reverse-engineer-anything` (seção 8); não descreva o GutoFlow Modeler como
+   "recurso educacional aberto" nem use REA como selo do projeto.
 
 ## 3. Comandos (executar na raiz do repositório, `C:\opencode\gutoflow-modeler`)
 
