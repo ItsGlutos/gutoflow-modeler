@@ -6,6 +6,18 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Ícone oficial por tema:** a barra superior e o ícone da janela/taskbar passam a usar
+  a arte oficial do GutoFlow. O tema claro mostra o ícone de fundo amarelo com símbolo
+  escuro e o tema escuro mostra o de fundo escuro com símbolo amarelo (contraste de
+  ~7,9:1 nos dois). A janela já abre com o ícone do tema salvo e o botão de tema ou
+  Ctrl+Shift+L atualiza o logotipo e o ícone da janela na hora.
+- **Instalador:** `installer\gutoflow.ico` passa a ser o `.ico` oficial escuro, usado no
+  Setup, nos atalhos, na associação `.bpm` e no desinstalador; o antigo gerador procedural
+  `scripts\make-icon.ps1` foi removido e `build-installer.ps1` falha claramente se o
+  arquivo oficial faltar.
+
 ### Corrigido
 
 - **Documentação:** removida a rotulagem incorreta do projeto como "recurso educacional

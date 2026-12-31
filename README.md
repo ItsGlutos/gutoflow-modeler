@@ -361,19 +361,22 @@ gutoflow-modeler/
 │  ├─ presentation.png         captura oficial do modo apresentação
 │  ├─ SECURITY-AUDIT.md        achados, correções e riscos residuais da auditoria
 │  └─ ROADMAP.md               roteiro de melhorias
+├─ assets/
+│  ├─ gutoflow-escuro.png      ícone oficial do tema escuro (embutido no app)
+│  └─ gutoflow-claro.png       ícone oficial do tema claro (embutido no app)
 ├─ installer/
 │  ├─ GutoFlowModeler.iss      projeto do instalador (Inno Setup 6)
-│  ├─ gutoflow.ico             ícone procedural usado nos atalhos
+│  ├─ gutoflow.ico             ícone oficial usado no instalador e nos atalhos
 │  └─ before-install.txt       aviso mostrado antes de instalar
 ├─ .github/workflows/release.yml  testes, instalador e publicação em tags v*
 ├─ scripts/
 │  ├─ check.ps1                verificação completa em um comando
 │  ├─ build-installer.ps1      gera dist\installer\*.exe e SHA256SUMS.txt
 │  ├─ release-notes.ps1        notas do release a partir do CHANGELOG.md
-│  ├─ make-icon.ps1            refaz installer\gutoflow.ico se o logotipo mudar
 │  └─ third-party.ps1          refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
 └─ src/
-   ├─ main.rs                  janela, ícone, argumentos de linha de comando
+   ├─ main.rs                  janela, ícone inicial, argumentos de linha de comando
+   ├─ icon.rs                  ícones oficiais claro/escuro (PNG embutido e ícone da janela)
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
    ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
@@ -421,8 +424,10 @@ direito a usá-los para sugerir que uma versão modificada é oficial ou foi end
 autor.
 
 **Origem do conteúdo:** o programa foi escrito do zero a partir do pedido da pessoa, sem
-abrir, copiar ou descompilar o Bizagi Modeler (clean room). Os ícones são desenhados por
-código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e as
+abrir, copiar ou descompilar o Bizagi Modeler (clean room). O ícone oficial do aplicativo,
+fornecido pelo próprio projeto, fica em `assets/` (tema claro e escuro) e em
+`installer/gutoflow.ico`; os ícones dos elementos BPMN são desenhados por código
+(`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e as
 capturas em `docs/screenshot.png`, `docs/screenshot-light.png` e `docs/presentation.png`
 são do próprio GutoFlow Modeler. As únicas obras de terceiros são as bibliotecas e fontes
 listadas em `THIRD_PARTY_NOTICES.md`. Ao adicionar um arquivo novo (imagem, som, fonte,

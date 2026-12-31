@@ -414,9 +414,9 @@ desenvolvimento; não foi removido para não quebrar a skill REA instalada no pr
 - **Instalador:** Inno Setup em modo por usuário, sem elevação/serviço/tarefa agendada;
   associação `.bpm` com `"%1"` entre aspas; desinstalação só remove `.bpm` se ainda for
   o ProgID do GutoFlow; `.iss` em ASCII e `before-install.txt` em UTF-8 com BOM.
-- **Scripts PowerShell locais:** `build-installer.ps1` valida versão `X.Y.Z`,
-  `release-notes.ps1` escapa a versão na regex, `check.ps1` usa caminhos fixos,
-  `third-party.ps1` e `make-icon.ps1` só leem metadados/arquivos locais.
+- **Scripts PowerShell locais:** `build-installer.ps1` valida versão `X.Y.Z` e a presença
+  do ícone oficial, `release-notes.ps1` escapa a versão na regex, `check.ps1` usa caminhos
+  fixos e `third-party.ps1` só lê metadados/arquivos locais.
 - **Segredos:** nenhuma chave, token, senha ou endpoint secreto encontrado no código, nos
   scripts ou no histórico pesquisado; `.gitignore` cobre `target/`, `dist/`, `shots/` e
   `*.tmp`.

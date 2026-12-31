@@ -68,8 +68,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Fuzzing e auditoria de dependências:** adicionar `cargo audit`/OSV em CI com rede e
   fuzz targets locais para JSON, XML BPMN e ZIP/XPDL; testar o atualizador com servidor
   HTTPS local isolado (incluindo redirecionamentos e `verify_final_url`).
-- **Embutir o ícone no `.exe`:** hoje os atalhos e a associação usam
-  `installer\gutoflow.ico`; o executável em si continua sem recurso de ícone.
+- **Embutir o ícone no `.exe`:** a janela/taskbar já usa a arte oficial por tema em tempo
+  de execução e os atalhos e a associação usam `installer\gutoflow.ico`; o executável em si
+  continua sem recurso de ícone embutido.
 - **Mais associações:** oferecer `.gflow`, `.fluxo` e `.bpmn` como tarefas opcionais do
   instalador (hoje só `.bpm`, para não roubar extensões genéricas).
 - **Canal de pré-lançamento:** permitir `releases` em modo beta, com escolha explícita
