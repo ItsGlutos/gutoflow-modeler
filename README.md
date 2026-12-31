@@ -73,10 +73,13 @@ documentação é livre sob CC BY 4.0. O repositório público fica em
   apresentação guiada: as setas ligadas ao elemento atual ficam realçadas e podem ser
   clicadas para seguir aquele caminho exato; no teclado, **→** avança (preferindo a saída
   à direita), **←** volta (preferindo a entrada à esquerda) e **↑/↓** só funcionam quando
-  existe um caminho visual nessa direção. A câmera desliza suavemente até o elemento
-  seguinte. Uma barra discreta no rodapé traz os botões de anterior e próximo, o nome do
-  elemento foco e as direções disponíveis. Nada no quadro é editável: arrastar move a
-  tela, a roda rola e **Ctrl+roda** (ou **Ctrl+=/−** e **Ctrl+0**) controla o zoom. As
+  existe um caminho visual nessa direção. Cada seta disponível ganha uma pequena tecla
+  com uma seta desenhada na direção do caminho, que também pode ser clicada; o contorno
+  do foco envolve o símbolo e toda a legenda, inclusive quando o nome quebra em duas
+  linhas. A câmera desliza suavemente até o elemento seguinte. Uma barra discreta no
+  rodapé traz os botões de anterior e próximo, o nome do elemento foco e as direções
+  disponíveis. Nada no quadro é editável: arrastar move a tela, a roda rola e
+  **Ctrl+roda** (ou **Ctrl+=/−** e **Ctrl+0**) controla o zoom. As
   barras de controle ficam recolhidas fora da janela e deslizam para dentro quando o
   ponteiro encosta nos 8 px da borda correspondente: a de cima traz o título e **Sair da
   apresentação · ESC**; a de baixo traz o zoom e **Ajustar à tela**. O aviso **"Modo
@@ -309,7 +312,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test --locked            # roda os 78 testes automáticos
+cargo test --locked            # roda os 80 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --locked --all-targets -- -D warnings
@@ -320,7 +323,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 78 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 80 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.

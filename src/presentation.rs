@@ -5,7 +5,7 @@
 
 use crate::app::App;
 use crate::canvas::{self, DragState, Tool, View};
-use crate::model::{display_name, Diagram, Id, NodeKind};
+use crate::model::{display_name, Diagram, Id, Node, NodeKind};
 use crate::ui::*;
 use eframe::egui::emath::TSTransform;
 use eframe::egui::layers::ShapeIdx;
@@ -88,6 +88,15 @@ pub struct NavChoice {
     pub forward: bool,
     pub points: Vec<Pos2>,
     pub distance: f32,
+}
+
+/// A small keycap drawn beside one adjacent arrow: its arrow icon shows the
+/// direction of the key that follows that path (or goes back through it).
+#[derive(Clone, Debug)]
+pub struct NavBadge {
+    pub flow: Id,
+    pub direction: NavDirection,
+    pub rect: Rect,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +188,12 @@ pub struct Presentation {
     pub nav_dock: Rect,
     pub nav_prev_button: Rect,
     pub nav_next_button: Rect,
+    /// Current screen rectangles of the direction keycaps, used by hit tests.
+    pub nav_badges: Vec<NavBadge>,
+    /// Screen outline around the focused symbol and its legend.
+    pub focus_outline: Rect,
+    /// Screen bounds of the wrapped legend text below the focused symbol.
+    pub focus_legend: Rect,
 }
 
 impl Default for Presentation {
@@ -203,6 +218,9 @@ impl Default for Presentation {
             nav_dock: Rect::NOTHING,
             nav_prev_button: Rect::NOTHING,
             nav_next_button: Rect::NOTHING,
+            nav_badges: Vec::new(),
+            focus_outline: Rect::NOTHING,
+            focus_legend: Rect::NOTHING,
         }
     }
 }
@@ -445,11 +463,25 @@ fn candidate_flows(choices: &[NavChoice], key: NavDirection) -> Vec<Id> {
                 right
             }
         }
-        NavDirection::Left => backward
-            .iter()
-            .copied()
-            .filter(|c| c.direction == NavDirection::Left)
-            .collect(),
+        NavDirection::Left => {
+            let back: Vec<&NavChoice> = backward
+                .iter()
+                .copied()
+                .filter(|c| c.direction == NavDirection::Left)
+                .collect();
+            if !back.is_empty() {
+                back
+            } else {
+                // A flow can also end pointing left when its return route has
+                // a custom layout. If there is no left-hand way back, ← may
+                // still follow that outgoing left arrow.
+                forward
+                    .iter()
+                    .copied()
+                    .filter(|c| c.direction == NavDirection::Left)
+                    .collect()
+            }
+        }
         NavDirection::Up | NavDirection::Down => {
             let forward_match: Vec<&NavChoice> = forward
                 .iter()
@@ -502,6 +534,191 @@ pub fn hit_nav_choice(choices: &[NavChoice], view: View, rect: Rect, pointer: Po
         }
     }
     best.map(|(_, flow)| flow)
+}
+
+fn point_along_polyline(points: &[Pos2], distance: f32) -> Option<(Pos2, Vec2)> {
+    let mut remaining = distance.max(0.0);
+    for pair in points.windows(2) {
+        let delta = pair[1] - pair[0];
+        let length = delta.length();
+        if length < 0.01 {
+            continue;
+        }
+        let tangent = delta / length;
+        if remaining <= length {
+            return Some((pair[0] + tangent * remaining, tangent));
+        }
+        remaining -= length;
+    }
+    points.windows(2).rev().find_map(|pair| {
+        let delta = pair[1] - pair[0];
+        (delta.length() > 0.01).then_some((pair[1], delta.normalized()))
+    })
+}
+
+/// Gives every adjacent arrow a small keycap near the focused element. Forward
+/// choices are badged near their departure; incoming choices (ways back) near
+/// the arrowhead at the current element. Candidate positions avoid nodes and
+/// already placed keycaps, so branching arrows do not hide each other.
+pub fn layout_nav_badges(
+    choices: &[NavChoice],
+    diagram: &Diagram,
+    view: View,
+    rect: Rect,
+    avoid: Option<Rect>,
+) -> Vec<NavBadge> {
+    let badge_size = vec2(30.0, 24.0);
+    let mut node_rects: Vec<Rect> = Vec::new();
+    for node in &diagram.nodes {
+        let symbol = canvas::screen_rect(view, rect, node.rect());
+        node_rects.push(symbol.expand(2.0));
+        if node.kind.is_event() || node.kind.is_gateway() {
+            // The legend is part of the element for legibility purposes:
+            // keycaps must never be placed over its name.
+            let half_width = if node.kind.is_event() {
+                80.0 * view.zoom
+            } else {
+                85.0 * view.zoom
+            };
+            node_rects.push(Rect::from_min_max(
+                pos2(
+                    symbol.center().x - half_width,
+                    symbol.bottom() + 4.0 * view.zoom,
+                ),
+                pos2(
+                    symbol.center().x + half_width,
+                    symbol.bottom() + 44.0 * view.zoom,
+                ),
+            ));
+        }
+    }
+    let mut placed: Vec<Rect> = Vec::new();
+    let mut badges = Vec::new();
+    for choice in choices {
+        let mut screen: Vec<Pos2> = choice
+            .points
+            .iter()
+            .map(|point| view.to_screen(rect, *point))
+            .collect();
+        if !choice.forward {
+            screen.reverse();
+        }
+        if screen.len() < 2 {
+            continue;
+        }
+        let mut found: Option<Rect> = None;
+        let mut fallback: Option<Rect> = None;
+        'search: for distance in [30.0_f32, 46.0, 64.0, 22.0, 82.0, 100.0, 124.0, 150.0] {
+            let Some((anchor, tangent)) = point_along_polyline(&screen, distance) else {
+                continue;
+            };
+            let perpendicular = vec2(-tangent.y, tangent.x);
+            for (side, offset) in [
+                (1.0_f32, 20.0_f32),
+                (1.0, 31.0),
+                (-1.0, 20.0),
+                (-1.0, 31.0),
+                (1.0, 42.0),
+                (-1.0, 42.0),
+            ] {
+                let candidate =
+                    Rect::from_center_size(anchor + perpendicular * (offset * side), badge_size);
+                if fallback.is_none() {
+                    fallback = Some(candidate);
+                }
+                if !rect.shrink2(vec2(18.0, 15.0)).contains(candidate.center()) {
+                    continue;
+                }
+                if node_rects.iter().any(|node| node.intersects(candidate)) {
+                    continue;
+                }
+                if avoid.is_some_and(|outline| outline.expand(3.0).intersects(candidate)) {
+                    continue;
+                }
+                if placed
+                    .iter()
+                    .any(|other| other.expand(4.0).intersects(candidate))
+                {
+                    continue;
+                }
+                found = Some(candidate);
+                break 'search;
+            }
+        }
+        let badge_rect = found
+            .or(fallback)
+            .unwrap_or_else(|| Rect::from_center_size(screen[0], badge_size));
+        placed.push(badge_rect);
+        badges.push(NavBadge {
+            flow: choice.flow,
+            direction: choice.direction,
+            rect: badge_rect,
+        });
+    }
+    badges
+}
+
+/// Bounds of the wrapped legend text drawn below an event or gateway. It
+/// mirrors the font, width and row limit used by `draw_node`, so the focus
+/// outline hugs the real text (one or two lines) width and height instead of a
+/// guessed fixed padding.
+pub fn node_legend_rect(ui: &Ui, node: &Node, screen: Rect, zoom: f32) -> Option<Rect> {
+    if !node.kind.is_event() && !node.kind.is_gateway() {
+        return None;
+    }
+    let half_width = if node.kind.is_event() {
+        80.0 * zoom
+    } else {
+        85.0 * zoom
+    };
+    let label_rect = Rect::from_min_max(
+        pos2(screen.center().x - half_width, screen.bottom() + 5.0 * zoom),
+        pos2(
+            screen.center().x + half_width,
+            screen.bottom() + 44.0 * zoom,
+        ),
+    );
+    let label = if node.name.trim().is_empty() {
+        node.kind.label()
+    } else {
+        &node.name
+    };
+    let font_size = (11.5 * zoom).clamp(8.0, 13.0);
+    let mut job = egui::text::LayoutJob::simple(
+        label.to_string(),
+        egui::FontId::proportional(font_size),
+        Color32::WHITE,
+        (label_rect.width() - 6.0).max(10.0),
+    );
+    job.wrap.max_rows = 2;
+    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let size = galley.size();
+    Some(Rect::from_min_size(
+        pos2(screen.center().x - size.x * 0.5, label_rect.top() + 3.0),
+        size,
+    ))
+}
+
+/// Outline that encloses both the symbol and the measured legend below
+/// events and gateways. Tasks carry their name inside the symbol already.
+pub fn focus_ring(
+    node: &Node,
+    view: View,
+    rect: Rect,
+    focus_pulse: f32,
+    legend: Option<Rect>,
+) -> Rect {
+    let sr = canvas::screen_rect(view, rect, node.rect());
+    let pulse = ease_out((focus_pulse / FOCUS_PULSE_SECONDS).clamp(0.0, 1.0));
+    let mut bounds = sr;
+    if let Some(legend) = legend {
+        bounds = bounds.union(legend.expand(2.0));
+    }
+    let spread = 4.0 + (1.0 - pulse) * 9.0;
+    Rect::from_center_size(
+        bounds.center(),
+        bounds.size() + vec2(spread * 2.0, spread * 2.0),
+    )
 }
 
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -1156,14 +1373,14 @@ impl App {
                 "Este elemento não tem caminhos de saída".to_string()
             }
         } else if outgoing_count == 1 {
-            "Use a tecla da direita ou clique na seta para avançar".to_string()
+            "Siga a tecla na seta ou clique para avançar".to_string()
         } else {
             let keys = directions
                 .iter()
                 .map(|direction| direction.label_pt())
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("Caminhos: {keys} · clique numa seta ou use essas teclas")
+            format!("Caminhos: {keys} · siga a tecla em cada seta ou clique")
         };
         let center_width = 390.0_f32.min((window.width() - 170.0).max(80.0));
         let mut previous_rect = Rect::NOTHING;
@@ -1287,6 +1504,30 @@ impl App {
     }
 }
 
+fn draw_direction_arrow(
+    painter: &Painter,
+    center: Pos2,
+    direction: NavDirection,
+    color: Color32,
+    half_length: f32,
+) {
+    let dir = match direction {
+        NavDirection::Left => vec2(-1.0, 0.0),
+        NavDirection::Right => vec2(1.0, 0.0),
+        NavDirection::Up => vec2(0.0, -1.0),
+        NavDirection::Down => vec2(0.0, 1.0),
+    };
+    let perp = vec2(-dir.y, dir.x);
+    let tip = center + dir * half_length;
+    let tail = center - dir * half_length;
+    let head_length = half_length * 0.72;
+    let head_width = half_length * 0.6;
+    let stroke = Stroke::new((half_length * 0.28).clamp(1.75, 2.25), color);
+    painter.line_segment([tail, tip], stroke);
+    painter.line_segment([tip, tip - dir * head_length + perp * head_width], stroke);
+    painter.line_segment([tip, tip - dir * head_length - perp * head_width], stroke);
+}
+
 /// A square arrow button drawn with primitives: the bundled fonts do not
 /// contain arrow glyphs, so the icon must not depend on text rendering.
 fn nav_arrow_button(
@@ -1318,21 +1559,7 @@ fn nav_arrow_button(
     } else {
         t.text
     };
-    let dir = match direction {
-        NavDirection::Left => vec2(-1.0, 0.0),
-        NavDirection::Right => vec2(1.0, 0.0),
-        NavDirection::Up => vec2(0.0, -1.0),
-        NavDirection::Down => vec2(0.0, 1.0),
-    };
-    let tip = rect.center() + dir * 8.0;
-    let tail = rect.center() - dir * 8.0;
-    let perp = vec2(-dir.y, dir.x);
-    let stroke = Stroke::new(2.2_f32, color);
-    ui.painter().line_segment([tail, tip], stroke);
-    ui.painter()
-        .line_segment([tip, tip - dir * 6.0 + perp * 5.0], stroke);
-    ui.painter()
-        .line_segment([tip, tip - dir * 6.0 - perp * 5.0], stroke);
+    draw_direction_arrow(ui.painter(), rect.center(), direction, color, 8.0);
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -1340,9 +1567,36 @@ fn nav_arrow_button(
     }
 }
 
+fn draw_nav_keycap(painter: &Painter, badge: &NavBadge, hot: bool, t: &Palette) {
+    let rect = badge.rect;
+    painter.rect_filled(
+        rect.translate(vec2(0.0, 1.5)),
+        CornerRadius::same(7),
+        Color32::from_black_alpha(if t.is_light { 26 } else { 72 }),
+    );
+    let fill = if hot { t.accent } else { t.panel_2 };
+    let border = if hot {
+        t.accent_stroke
+    } else {
+        with_alpha(t.accent_stroke, 0.8)
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(7),
+        fill,
+        Stroke::new(1.2_f32, border),
+        StrokeKind::Inside,
+    );
+    let color = if hot { t.on_accent } else { t.accent_text };
+    draw_direction_arrow(painter, rect.center(), badge.direction, color, 6.3);
+}
+
 /// Paints the guided layer over the read-only canvas: the focused element's
 /// expanding halo and every adjacent arrow, with the hovered arrow emphasised.
 pub(crate) fn draw_canvas_guide(app: &App, ui: &Ui, painter: &Painter, rect: Rect) {
+    if app.presentation.is_entering() {
+        return;
+    }
     let Some(focus) = app.presentation.focus else {
         return;
     };
@@ -1350,7 +1604,6 @@ pub(crate) fn draw_canvas_guide(app: &App, ui: &Ui, painter: &Painter, rect: Rec
     let view = app.view;
     let t = palette(ui.ctx());
     let choices = nav_choices(diagram, focus);
-    let pulse = ease_out((app.presentation.focus_pulse / FOCUS_PULSE_SECONDS).clamp(0.0, 1.0));
     for choice in &choices {
         let screen: Vec<Pos2> = choice
             .points
@@ -1384,23 +1637,19 @@ pub(crate) fn draw_canvas_guide(app: &App, ui: &Ui, painter: &Painter, rect: Rec
             }
         }
     }
-    let Some(node) = diagram.node(focus) else {
+    for badge in &app.presentation.nav_badges {
+        draw_nav_keycap(
+            painter,
+            badge,
+            app.presentation.nav_hover == Some(badge.flow),
+            &t,
+        );
+    }
+    let ring = app.presentation.focus_outline;
+    if !ring.is_positive() {
         return;
-    };
-    let sr = canvas::screen_rect(view, rect, node.rect());
-    // Events and gateways draw their name below the symbol; include it so the
-    // focus outline never cuts through the label.
-    let label_extra = if node.kind.is_event() || node.kind.is_gateway() {
-        30.0 * view.zoom
-    } else {
-        0.0
-    };
-    let focus_bounds = Rect::from_min_max(sr.min, pos2(sr.max.x, sr.max.y + label_extra));
-    let spread = 4.0 + (1.0 - pulse) * 9.0;
-    let ring = Rect::from_center_size(
-        focus_bounds.center(),
-        focus_bounds.size() + vec2(spread * 2.0, spread * 2.0),
-    );
+    }
+    let pulse = ease_out((app.presentation.focus_pulse / FOCUS_PULSE_SECONDS).clamp(0.0, 1.0));
     painter.rect_stroke(
         ring.expand(2.0),
         CornerRadius::same(12),

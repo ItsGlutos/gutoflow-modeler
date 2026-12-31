@@ -791,7 +791,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let hovered = over_canvas && !presenting;
     let view = app.view;
     let world = pos.map(|p| view.to_world(rect, p));
-    let nav_choices = if presenting {
+    let guide_visible = presenting && !app.presentation.is_entering();
+    let nav_choices = if guide_visible {
         app.presentation
             .focus
             .map(|focus| crate::presentation::nav_choices(&app.docs[idx].diagram, focus))
@@ -799,13 +800,35 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     } else {
         Vec::new()
     };
+    let nav_badges = if guide_visible {
+        crate::presentation::layout_nav_badges(
+            &nav_choices,
+            &app.docs[idx].diagram,
+            view,
+            rect,
+            app.presentation
+                .focus_outline
+                .is_positive()
+                .then_some(app.presentation.focus_outline),
+        )
+    } else {
+        Vec::new()
+    };
     let nav_hit = if presenting && over_canvas {
-        pos.and_then(|p| crate::presentation::hit_nav_choice(&nav_choices, view, rect, p))
+        pos.and_then(|p| {
+            nav_badges
+                .iter()
+                .rev()
+                .find(|badge| badge.rect.contains(p))
+                .map(|badge| badge.flow)
+                .or_else(|| crate::presentation::hit_nav_choice(&nav_choices, view, rect, p))
+        })
     } else {
         None
     };
     if presenting {
         app.presentation.nav_hover = nav_hit;
+        app.presentation.nav_badges = nav_badges;
     }
 
     let single_sel: Option<Id> = if app.selection.len() == 1 {
@@ -967,6 +990,43 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 app.presentation_activate_flow(flow);
             }
         }
+    }
+    if presenting && !app.presentation.is_entering() {
+        // Panning or zooming in this frame may have moved the arrows; the
+        // outline and keycaps drawn below must use the updated view.
+        let (legend, outline) = app
+            .presentation
+            .focus
+            .and_then(|focus| app.docs[idx].diagram.node(focus))
+            .map(|node| {
+                let screen = screen_rect(app.view, rect, node.rect());
+                let legend = crate::presentation::node_legend_rect(ui, node, screen, app.view.zoom)
+                    .unwrap_or(egui::Rect::NOTHING);
+                let outline = crate::presentation::focus_ring(
+                    node,
+                    app.view,
+                    rect,
+                    app.presentation.focus_pulse,
+                    legend.is_positive().then_some(legend),
+                );
+                (legend, outline)
+            })
+            .unwrap_or((egui::Rect::NOTHING, egui::Rect::NOTHING));
+        app.presentation.focus_legend = legend;
+        app.presentation.focus_outline = outline;
+        // A click on a keycap or arrow may just have changed the focus.
+        let fresh_choices = app
+            .presentation
+            .focus
+            .map(|focus| crate::presentation::nav_choices(&app.docs[idx].diagram, focus))
+            .unwrap_or_default();
+        app.presentation.nav_badges = crate::presentation::layout_nav_badges(
+            &fresh_choices,
+            &app.docs[idx].diagram,
+            app.view,
+            rect,
+            outline.is_positive().then_some(outline),
+        );
     }
 
     // Primary button pressed.

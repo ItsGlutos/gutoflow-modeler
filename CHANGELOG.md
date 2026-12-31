@@ -19,6 +19,10 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   barras, a paleta e o inspetor saem suavemente pelas bordas da janela, escalonados e
   com desaceleração. A câmera acompanha a transição até o diagrama ajustado à tela, e
   cliques nos painéis em movimento são bloqueados.
+- **Legendas sempre legíveis e tecla visível em cada caminho:** o contorno do elemento
+  atual agora mede a legenda e envolve o símbolo e todo o texto, inclusive nomes longos
+  em duas linhas. Cada seta disponível ganha uma pequena tecla desenhada com a seta na
+  direção do caminho; a tecla também é clicável e escolhe aquele ramo exato.
 
 ### Corrigido
 

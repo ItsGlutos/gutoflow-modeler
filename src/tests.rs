@@ -2077,6 +2077,166 @@ fn presentation_right_advances_on_a_vertical_flow_and_left_backtracks() {
 }
 
 #[test]
+fn presentation_keycaps_show_each_path_and_pick_the_exact_branch() {
+    use crate::presentation::NavDirection;
+
+    let mut h = Harness::new();
+    h.key(Key::F5, Modifiers::NONE);
+    h.idle(40);
+    let start = h.node_id("Necessidade");
+    let solicitar = h.node_id("Solicitar compra");
+    let valor = h.node_id("Valor > 5 mil?");
+    let direta = h.node_id("Compra direta");
+    let cotar = h.node_id("Cotar fornecedores");
+    let aprovado = h.node_id("Aprovado?");
+    let emitir = h.node_id("Emitir pedido");
+    let flow = |h: &Harness, from: Id, to: Id| {
+        h.app.docs[h.app.active]
+            .diagram
+            .flows
+            .iter()
+            .find(|flow| flow.from == from && flow.to == to)
+            .map(|flow| flow.id)
+            .expect("flow between the test nodes")
+    };
+    let badge_for = |h: &Harness, flow_id: Id| {
+        h.app
+            .presentation
+            .nav_badges
+            .iter()
+            .find(|badge| badge.flow == flow_id)
+            .cloned()
+            .expect("keycap for every adjacent path")
+    };
+
+    // From the start event there is one keycap, pointing right with its arrow.
+    let first_flow = flow(&h, start, solicitar);
+    let first = badge_for(&h, first_flow);
+    assert_eq!(first.direction, NavDirection::Right);
+    assert!(h.app.canvas_rect.contains(first.rect.center()));
+    assert!(
+        !first.rect.intersects(h.app.presentation.focus_outline),
+        "the keycap must sit outside the highlighted element and its legend"
+    );
+    // Keycaps are click targets too and choose that exact flow.
+    h.click_at(first.rect.center());
+    assert_eq!(h.app.presentation.focus, Some(solicitar));
+    h.settle_presentation();
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(valor));
+    h.settle_presentation();
+
+    // At the decision the three adjacent arrows have distinct direction keys:
+    // right branch, downward branch and the left-hand way back.
+    let to_direta = flow(&h, valor, direta);
+    let to_cotar = flow(&h, valor, cotar);
+    let from_solicitar = flow(&h, solicitar, valor);
+    let right = badge_for(&h, to_direta);
+    let down = badge_for(&h, to_cotar);
+    let back = badge_for(&h, from_solicitar);
+    assert_eq!(right.direction, NavDirection::Right);
+    assert_eq!(down.direction, NavDirection::Down);
+    assert_eq!(back.direction, NavDirection::Left);
+    let badges = [&right, &down, &back];
+    for (index, badge) in badges.iter().enumerate() {
+        assert!(h.app.canvas_rect.contains(badge.rect.center()));
+        assert!(
+            !badge.rect.intersects(h.app.presentation.focus_outline),
+            "badge {index} overlaps the focused symbol/legend"
+        );
+        for other in badges.iter().skip(index + 1) {
+            assert!(
+                !badge.rect.intersects(other.rect),
+                "two keycaps were stacked on top of each other"
+            );
+        }
+    }
+    h.click_at(down.rect.center());
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(cotar),
+        "clicking a path's keycap chooses that path"
+    );
+
+    // Both return arrows at "Aprovado?" point upward. Clicking the keycap of
+    // the far loop-back still chooses it exactly, without taking the nearest.
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(aprovado));
+    h.settle_presentation();
+    let to_emitir = flow(&h, aprovado, emitir);
+    let loop_back = flow(&h, aprovado, solicitar);
+    let emitir_badge = badge_for(&h, to_emitir);
+    let loop_badge = badge_for(&h, loop_back);
+    assert_eq!(emitir_badge.direction, NavDirection::Up);
+    assert_eq!(loop_badge.direction, NavDirection::Up);
+    assert!(!emitir_badge.rect.intersects(loop_badge.rect));
+    assert!(
+        !loop_badge.rect.intersects(h.app.presentation.focus_outline),
+        "badge {:?} intersects outline {:?} at zoom {}",
+        loop_badge.rect,
+        h.app.presentation.focus_outline,
+        h.app.view.zoom
+    );
+    h.click_at(loop_badge.rect.center());
+    assert_eq!(h.app.presentation.focus, Some(solicitar));
+}
+
+#[test]
+fn presentation_focus_outline_wraps_two_line_legends() {
+    let mut h = Harness::new();
+    let start = h.node_id("Necessidade");
+    let gateway = h.node_id("Valor > 5 mil?");
+    let long_start = "Solicitação de compras com aprovação obrigatória";
+    let long_gateway = "Valor acima de cinco mil reais exige cotação e aprovação da diretoria?";
+    {
+        let diagram = &mut h.app.docs[h.app.active].diagram;
+        diagram.node_mut(start).unwrap().name = long_start.to_string();
+        diagram.node_mut(gateway).unwrap().name = long_gateway.to_string();
+    }
+
+    h.key(Key::F5, Modifiers::NONE);
+    h.idle(40);
+    let checks = |h: &Harness, id: Id, name: &str| {
+        let diagram = &h.app.docs[h.app.active].diagram;
+        let node = diagram.node(id).unwrap();
+        assert_eq!(node.name, name);
+        let zoom = h.app.view.zoom;
+        let symbol = crate::canvas::screen_rect(h.app.view, h.app.canvas_rect, node.rect());
+        let outline = h.app.presentation.focus_outline;
+        let legend = h.app.presentation.focus_legend;
+        assert!(outline.is_positive());
+        assert!(
+            legend.is_positive() && legend.top() >= symbol.bottom(),
+            "a legend should be measured below its event/gateway: {legend:?} / {symbol:?}"
+        );
+        let font_size = (11.5 * zoom).clamp(8.0, 13.0);
+        assert!(
+            legend.height() >= font_size * 1.75,
+            "the long test name should wrap into two lines: {legend:?}, font {font_size}"
+        );
+        // The outline must enclose the whole symbol and the whole two-line
+        // legend, including the horizontal area where the text wraps wider
+        // than the event circle or gateway diamond.
+        for part in [symbol, legend] {
+            assert!(
+                outline.left() <= part.left()
+                    && outline.right() >= part.right()
+                    && outline.top() <= part.top()
+                    && outline.bottom() >= part.bottom(),
+                "outline {outline:?} does not enclose {part:?}"
+            );
+        }
+    };
+    checks(&h, start, long_start);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(gateway));
+    h.settle_presentation();
+    checks(&h, gateway, long_gateway);
+}
+
+#[test]
 fn presentation_entry_animation_blocks_old_chrome_until_drawers_leave() {
     let mut h = Harness::new();
     let before = h.diagram_snapshot();

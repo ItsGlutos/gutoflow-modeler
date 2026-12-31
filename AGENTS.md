@@ -83,7 +83,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 78 testes automáticos
+cargo test                             # 80 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar` (Apresentar, Selecionar, Conectar, Grade, Encaixar, Precisão, Modo turbo, zoom, Ajustar), `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
-| `presentation.rs` | Modo apresentação guiado, câmera animada, entrada em gaveta e barras nas bordas | `Presentation`, `NavDirection`, `nav_choices`, `hit_nav_choice`, `Presentation::starting`, `starting_capture`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_entry_frame`, `presentation_chrome`, `presentation_dock`, `presentation_key`, `draw_canvas_guide` |
+| `presentation.rs` | Modo apresentação guiado, câmera animada, entrada em gaveta e barras nas bordas | `Presentation`, `NavDirection`, `NavBadge`, `nav_choices`, `layout_nav_badges`, `hit_nav_choice`, `node_legend_rect`, `focus_ring`, `Presentation::starting`, `starting_capture`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_entry_frame`, `presentation_chrome`, `presentation_dock`, `presentation_key`, `draw_canvas_guide` |
 | `updater.rs` | GitHub Releases, download verificado, janela de atualização e instalador silencioso | `Version`, `ReleaseInfo`, `parse_version`, `release_from_json`, `asset_url_matches`, `Sha256`, `fetch_latest_release`, `prepare_download_dir`, `download_installer`, `verify_installer`, `run_installer`, `open_release_page`, `Updater` (`auto_tick`, `start_check`, `start_download`, `poll`, `ui`), `UpdateAction`, `Phase` |
 | `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `blend_rgb`, `light_node_fill`, `light_node_tint_applies`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
@@ -420,6 +420,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
     `CameraMove` de 0,44 s. A câmera usa interpolação com ease-in-out cúbico até centralizar
     o nó na área acima da barra de navegação, mantendo o zoom entre 1,0 e 1,55. Roda,
     arraste e controles de zoom cancelam a animação de câmera antes de alterar a vista.
+    `node_legend_rect` mede a legenda com a mesma fonte, largura e limite de duas linhas
+    de `draw_node`; `focus_ring` une o retângulo do símbolo ao da legenda (e ao pulso),
+    então o contorno envolve o texto inteiro, sem cortar nomes longos. O resultado do
+    quadro fica em `Presentation.focus_outline`/`focus_legend`.
   - **Barra de navegação:** `presentation_dock` fica sempre visível no rodapé (exceto
     enquanto a barra inferior de borda está aberta), com botões de anterior/próximo
     desenhados por `nav_arrow_button` (as fontes embutidas não têm glifos de seta), o nome
@@ -427,7 +431,16 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
     de `presentation_key(Left/Right)`; `nav_dock`, `nav_prev_button` e `nav_next_button`
     ficam em `Presentation` para os testes. Passar o ponteiro numa seta adjacente guarda
     `nav_hover` e mostra uma dica com o destino; a linha inteira da seta e sua ponta são
-    áreas de clique (raio de 11 px em coordenadas de tela).
+    áreas de clique (raio de 11 px em coordenadas de tela). Além disso,
+    `layout_nav_badges` posiciona uma pequena tecla (`NavBadge`, 30×24) perto de cada seta
+    adjacente: nas saídas, perto de onde a linha parte do elemento atual; nas entradas,
+    perto da ponta que chega ao elemento atual. O ícone é desenhado por
+    `draw_direction_arrow` (as fontes não têm glifos de seta) e aponta a direção que a
+    tecla segue. As teclas evitam nós, legendas e umas às outras (e o contorno do foco),
+    buscam posições progressivamente mais longe do elemento e também são áreas de clique:
+    clicar numa tecla escolhe o fluxo exato, mesmo quando duas setas apontam para o mesmo
+    lado e a tecla escolheria a mais próxima. `←` sem entrada à esquerda ainda pode seguir
+    uma saída que termine apontando para a esquerda; senão usa o histórico.
   - **Entrada em gaveta:** `Presentation::starting` liga `entering`; durante 0,5 s
     `presentation_entry_frame` desenha o quadro de apresentação em tela cheia numa camada
     de fundo e redesenha os cinco painéis do editor por cima. Os shapes de cada painel são
@@ -632,7 +645,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   finitos sem laço infinito e `View` que rejeita geometria não finita.
 - `src/app.rs::tests` (1 teste): `safe_file_stem` contra separadores, caracteres
   reservados/controle, nomes de dispositivo, vazio e tamanho excessivo.
-- `src/tests.rs` (30 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (32 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
     exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
@@ -651,7 +664,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
     arraste interrompido; navegação guiada por todas as direções (incluindo fluxo vertical
     e fallback do histórico), escolha exata de um ramo por clique na seta, botões de
     anterior/próximo da barra de navegação, centralização animada da câmera, bloqueio de
-    cliques durante a entrada em gaveta e progresso da animação de entrada;
+    cliques durante a entrada em gaveta e progresso da animação de entrada; teclas de
+    direção por caminho, posicionamento sem sobreposição e clique exato numa tecla de
+    ramo; contorno do foco medindo e envolvendo legendas de duas linhas de eventos e
+    decisões;
   - criar a partir de: arrastar um tipo da janela até o ponto desejado (clique simples não
     cria), fantasma e seta ao vivo, soltar dentro/fora do quadro, um único desfazer, e
     Precisão replanejando ao vivo a seta nova e as setas existentes durante o arraste;
@@ -659,7 +675,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **78 testes** (13 de `io.rs`, 10 de `routing.rs`, 30 de `tests.rs`,
+  roteiro). Total: **80 testes** (13 de `io.rs`, 10 de `routing.rs`, 32 de `tests.rs`,
   16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de
   `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
   `check_updates: false` e `last_update_check: 0`.
