@@ -38,23 +38,13 @@ pub fn toggle_btn(ui: &mut Ui, label: &str, active: bool) -> Response {
     )
 }
 
-fn draw_logo(p: &egui::Painter, rect: Rect, t: &Palette) {
-    rrect_stroke(
-        p,
+fn draw_logo(p: &egui::Painter, rect: Rect, texture: &egui::TextureHandle) {
+    p.image(
+        texture.id(),
         rect,
-        8.0,
-        t.logo_bg,
-        Stroke::new(1.0_f32, t.accent_stroke),
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
     );
-    let a = rect.left_top() + vec2(8.0, 9.0);
-    let b = rect.left_top() + vec2(20.0, 9.0);
-    let c = rect.left_top() + vec2(14.0, 20.0);
-    p.line_segment([a, b], Stroke::new(1.6_f32, t.accent_stroke));
-    p.line_segment([b, c], Stroke::new(1.6_f32, t.accent_stroke));
-    p.line_segment([a, c], Stroke::new(1.6_f32, t.accent_stroke));
-    p.circle_filled(a, 3.2, t.green);
-    p.circle_filled(b, 3.2, t.accent);
-    p.circle_filled(c, 3.2, t.amber);
 }
 
 /// Sun for "go light", crescent for "go dark". Both are drawn by code so the
@@ -355,7 +345,7 @@ impl App {
 
                     ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                        draw_logo(ui.painter(), r, &t);
+                        draw_logo(ui.painter(), r, self.icons.get(self.theme));
                         ui.add_space(2.0);
                         ui.vertical(|ui| {
                             ui.add_space(5.0);

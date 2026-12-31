@@ -14,6 +14,9 @@ use std::sync::Once;
 use std::time::Duration;
 
 static ISOLATE_APPDATA: Once = Once::new();
+/// Theme tests write `config.json`; run them one at a time so parallel tests do
+/// not overwrite each other's saved palette.
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// UI tests may click preference toggles. Keep those writes in a temporary
 /// folder instead of changing the preferences of the person running the tests.
@@ -34,6 +37,7 @@ struct Harness {
     app: App,
     time: f64,
     close_requested: bool,
+    seen_commands: Vec<egui::ViewportCommand>,
 }
 
 impl Harness {
@@ -57,6 +61,7 @@ impl Harness {
             app,
             time: 1.0,
             close_requested: false,
+            seen_commands: Vec::new(),
         };
         h.idle(4);
         h
@@ -86,7 +91,10 @@ impl Harness {
         }
         self.close_requested = false;
         let app = &mut self.app;
-        let _ = self.ctx.run(input, |ctx| app.frame(ctx));
+        let output = self.ctx.run(input, |ctx| app.frame(ctx));
+        if let Some(viewport) = output.viewport_output.get(&ViewportId::ROOT) {
+            self.seen_commands.extend(viewport.commands.iter().cloned());
+        }
     }
 
     fn idle(&mut self, n: usize) {
@@ -1500,6 +1508,7 @@ fn dragging_near_an_existing_alignment_magnetizes_and_draws_the_ruler() {
 
 #[test]
 fn theme_button_shortcut_and_restart_keep_the_chosen_palette() {
+    let _config = CONFIG_LOCK.lock().unwrap();
     let mut h = Harness::new();
     assert_eq!(h.app.theme, ui::Theme::Dark);
     let toggle = h.app.theme_toggle_rect;
@@ -1558,6 +1567,48 @@ fn theme_button_shortcut_and_restart_keep_the_chosen_palette() {
     assert_eq!(app.theme, ui::Theme::Light);
     assert_eq!(ui::active_theme(&ctx), ui::Theme::Light);
     assert!(ui::palette(&ctx).is_light);
+}
+
+#[test]
+fn theme_switch_uses_official_icon_and_updates_window_icon() {
+    let _config = CONFIG_LOCK.lock().unwrap();
+    let mut h = Harness::new();
+    let dark_icon = crate::icon::window_icon(ui::Theme::Dark);
+    let light_icon = crate::icon::window_icon(ui::Theme::Light);
+    assert_ne!(dark_icon.rgba, light_icon.rgba);
+    assert_ne!(
+        h.app.icons.get(ui::Theme::Dark).id(),
+        h.app.icons.get(ui::Theme::Light).id()
+    );
+
+    h.click_at(h.app.theme_toggle_rect.center());
+    h.idle(2);
+    assert_eq!(h.app.theme, ui::Theme::Light);
+    assert!(
+        h.seen_commands.iter().any(|command| matches!(
+            command,
+            egui::ViewportCommand::Icon(Some(icon)) if icon.rgba == light_icon.rgba
+        )),
+        "clicking the theme button must send the light-theme window icon"
+    );
+
+    h.key(
+        Key::L,
+        Modifiers {
+            command: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    );
+    h.idle(2);
+    assert_eq!(h.app.theme, ui::Theme::Dark);
+    assert!(
+        h.seen_commands.iter().any(|command| matches!(
+            command,
+            egui::ViewportCommand::Icon(Some(icon)) if icon.rgba == dark_icon.rgba
+        )),
+        "Ctrl+Shift+L must send the dark-theme window icon"
+    );
 }
 
 #[test]
