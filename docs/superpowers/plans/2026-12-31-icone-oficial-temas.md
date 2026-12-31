@@ -30,7 +30,7 @@
 
 ---
 
-### Tarefa 1: assets oficiais e módulo `src/icon.rs`
+### Task 1: assets oficiais e módulo `src/icon.rs`
 
 **Arquivos:**
 - Criar: `assets/gutoflow-claro.png`, `assets/gutoflow-escuro.png` (256×256, RGBA)
@@ -78,7 +78,7 @@ Rodar `cargo test icon::tests -- --nocapture` e ver falhar pela ausência do mó
 
 ---
 
-### Tarefa 2: barra superior e troca de tema usam o ícone certo
+### Task 2: barra superior e troca de tema usam o ícone certo
 
 **Arquivos:**
 - Modificar: `src/app.rs` (campo `pub icons: crate::icon::IconTextures`, carregar em `from_config`, enviar `ViewportCommand::Icon` em `toggle_theme`)
@@ -121,7 +121,7 @@ Rodar `cargo test theme_switch_uses_official_icon -- --nocapture` e ver falhar p
 
 ---
 
-### Tarefa 3: ícone oficial no instalador e remoção do gerador procedural
+### Task 3: ícone oficial no instalador e remoção do gerador procedural
 
 **Arquivos:**
 - Substituir: `installer/gutoflow.ico` pelo `.ico` oficial escuro (`GutoFlow-separados/GutoFlow-escuro.ico`)
@@ -139,7 +139,7 @@ Rodar `cargo test theme_switch_uses_official_icon -- --nocapture` e ver falhar p
 
 ---
 
-### Tarefa 4: documentação, capturas oficiais e portão de qualidade
+### Task 4: documentação, capturas oficiais e portão de qualidade
 
 **Arquivos:**
 - Modificar: `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/ROADMAP.md`
