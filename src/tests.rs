@@ -95,6 +95,11 @@ impl Harness {
         }
     }
 
+    /// Lets the camera glide finish (0.44 s at the simulated 60 fps).
+    fn settle_presentation(&mut self) {
+        self.idle(36);
+    }
+
     fn move_to(&mut self, p: Pos2) {
         self.frame(vec![Event::PointerMoved(p)]);
     }
@@ -1592,7 +1597,10 @@ fn presentation_mode_is_read_only_and_escape_returns_to_editor() {
         h.app.canvas_rect,
         editor_canvas
     );
-    h.idle(2);
+    // The editor chrome leaves in a short drawer animation; afterwards the
+    // presentation accepts view interaction.
+    h.idle(40);
+    assert!(!h.app.presentation.is_entering());
 
     // Clicking, double-clicking and dragging over the diagram never edits it.
     let center = h.screen(start.center());
@@ -1653,10 +1661,12 @@ fn presentation_mode_is_read_only_and_escape_returns_to_editor() {
     h.key(Key::Equals, Modifiers::COMMAND);
     assert!(h.app.view.zoom > fitted_zoom + 0.01);
     h.key(Key::Num0, Modifiers::COMMAND);
+    h.idle(35);
     assert!((h.app.view.zoom - fitted_zoom).abs() < 0.001);
     h.key(Key::Minus, Modifiers::COMMAND);
     assert!(h.app.view.zoom < fitted_zoom - 0.01);
     h.key(Key::Num0, Modifiers::COMMAND);
+    h.idle(35);
 
     // Leave with ESC; the editor comes back with the same diagram and history.
     h.key(Key::Escape, Modifiers::NONE);
@@ -1677,7 +1687,7 @@ fn presentation_mode_is_read_only_and_escape_returns_to_editor() {
         "the toolbar exposes the presentation entry"
     );
     h.click_at(present_button.center());
-    h.idle(2);
+    h.idle(40);
     assert!(h.app.presenting);
     assert!(h.app.presentation.hint_active());
 
@@ -1700,7 +1710,7 @@ fn presentation_edge_bars_reveal_and_hide_dynamically() {
     h.move_to(egui::pos2(750.0, 470.0));
     h.key(Key::F5, Modifiers::NONE);
     h.move_to(egui::pos2(750.0, 470.0));
-    h.idle(2);
+    h.idle(40);
     assert!(!h.app.presentation.top_open);
     assert!(!h.app.presentation.bottom_open);
     assert_eq!(h.app.presentation.top_reveal, 0.0);
@@ -1745,6 +1755,11 @@ fn presentation_edge_bars_reveal_and_hide_dynamically() {
     let fit_button = h.app.presentation.fit_button;
     h.click_at(fit_button.center());
     h.idle(1);
+    assert!(
+        h.app.presentation.camera.is_some(),
+        "Fit glides to the overview instead of jumping"
+    );
+    h.idle(35);
     assert!((h.app.view.zoom - fitted_zoom).abs() < 0.001);
     assert!(
         h.app.presenting,
@@ -1831,6 +1846,274 @@ fn entering_presentation_mid_drag_rolls_the_drag_back() {
     assert_eq!(h.node("Solicitar compra").x, start.x);
     assert_eq!(h.node("Solicitar compra").y, start.y);
     assert!(!h.app.docs[h.app.active].dirty);
+}
+
+#[test]
+fn presentation_follows_visual_arrows_and_only_uses_directions_that_exist() {
+    use crate::presentation::NavDirection;
+
+    let mut h = Harness::new();
+    h.key(Key::F5, Modifiers::NONE);
+    h.idle(40);
+    let start = h.node_id("Necessidade");
+    let solicitar = h.node_id("Solicitar compra");
+    let valor = h.node_id("Valor > 5 mil?");
+    let direta = h.node_id("Compra direta");
+    let cotar = h.node_id("Cotar fornecedores");
+    let negociar = h.node_id("Negociar prazo");
+    let aprovado = h.node_id("Aprovado?");
+    let emitir = h.node_id("Emitir pedido");
+    let registrar = h.node_id("Registrar nota");
+    let fim = h.node_id("Concluído");
+
+    // The tour starts on the start event, with the whole diagram overview.
+    assert_eq!(h.app.presentation.focus, Some(start));
+    assert!(h.app.presentation.nav_dock.is_positive());
+    assert!(h.app.presentation.nav_next_button.is_positive());
+    assert!(h.app.presentation.camera.is_none());
+
+    // → advances and the camera glides instead of jumping to the next element.
+    let pan_before = h.app.view.pan;
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(solicitar));
+    assert!(h.app.presentation.camera.is_some());
+    let early = (h.app.view.pan - pan_before).length();
+    h.idle(6);
+    let midway = (h.app.view.pan - pan_before).length();
+    assert!(
+        midway > early && h.app.presentation.camera.is_some(),
+        "the view is still animating: early={early}, midway={midway}"
+    );
+    h.settle_presentation();
+    assert!(h.app.presentation.camera.is_none());
+    let centered = h.screen(h.node("Solicitar compra").center());
+    assert!((centered.x - 750.0).abs() < 1.5, "centered x: {centered:?}");
+    assert!((centered.y - 452.0).abs() < 1.5, "centered y: {centered:?}");
+
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(valor));
+    // → follows the right-hand branch; ↓ follows the downward branch.
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(direta));
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(direta),
+        "there is no downward path from Compra direta"
+    );
+    h.key(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(valor));
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(cotar));
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(cotar),
+        "↓ does not guess an unrelated path"
+    );
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(negociar));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(aprovado));
+
+    // Both branches below the decision end pointing upward (the automatic
+    // loop-back enters through the bottom). ↑ chooses the nearest, Emitir.
+    h.key(Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(emitir));
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(aprovado),
+        "↓ walks the same upward arrow in reverse"
+    );
+    h.key(Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(emitir));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(registrar));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(fim));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(fim),
+        "→ does nothing at the end event"
+    );
+    h.key(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(registrar));
+    h.key(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(emitir));
+    // Here the only incoming arrow points up, so ← falls back to the visited
+    // history instead of inventing a left-hand path.
+    h.key(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(registrar));
+
+    // The pure direction helper agrees with the route's arrowhead.
+    let d = &h.app.docs[h.app.active].diagram;
+    let backward = d
+        .flows
+        .iter()
+        .find(|flow| flow.from == aprovado && flow.to == solicitar)
+        .expect("loop-back flow");
+    let choices = crate::presentation::nav_choices(d, aprovado);
+    let choice = choices
+        .iter()
+        .find(|choice| choice.flow == backward.id)
+        .expect("loop-back is a choice at Aprovado?");
+    assert!(choice.forward);
+    assert_eq!(choice.direction, NavDirection::Up);
+    assert_eq!(choice.other, solicitar);
+}
+
+#[test]
+fn presentation_arrows_and_dock_choose_exact_paths() {
+    let mut h = Harness::new();
+    h.key(Key::F5, Modifiers::NONE);
+    h.idle(40);
+
+    // The always-visible dock arrows use the same forward/back logic as the keys.
+    let next = h.app.presentation.nav_next_button;
+    h.click_at(next.center());
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(h.node_id("Solicitar compra"))
+    );
+    h.settle_presentation();
+    let previous = h.app.presentation.nav_prev_button;
+    h.click_at(previous.center());
+    assert_eq!(h.app.presentation.focus, Some(h.node_id("Necessidade")));
+    h.settle_presentation();
+
+    // Walk to the decision where the loop-back chooses a second direction.
+    for key in [
+        Key::ArrowRight,
+        Key::ArrowRight,
+        Key::ArrowDown,
+        Key::ArrowRight,
+        Key::ArrowRight,
+    ] {
+        h.key(key, Modifiers::NONE);
+    }
+    let aprovado = h.node_id("Aprovado?");
+    let solicitar = h.node_id("Solicitar compra");
+    assert_eq!(h.app.presentation.focus, Some(aprovado));
+    h.settle_presentation();
+
+    // Click the horizontal part of the loop-back arrow, away from the vertical
+    // flow that also leaves the bottom of "Aprovado?".
+    let (click_point, back_click_point) = {
+        let d = &h.app.docs[h.app.active].diagram;
+        let backward = d
+            .flows
+            .iter()
+            .find(|flow| flow.from == aprovado && flow.to == solicitar)
+            .expect("loop-back flow");
+        let points = d.flow_points(backward);
+        let (a, b) = points
+            .windows(2)
+            .find(|pair| {
+                (pair[0].y - pair[1].y).abs() < 0.1
+                    && (pair[0].x - pair[1].x).abs() > 40.0
+                    && (pair[0].y - d.node(aprovado).unwrap().center().y).abs() > 20.0
+            })
+            .map(|pair| (pair[0], pair[1]))
+            .expect("horizontal loop-back segment");
+        let along = (b - a).normalized() * 26.0;
+        let tip = points[points.len() - 1];
+        let before_tip = points[points.len() - 2];
+        (a + along, before_tip + (tip - before_tip) * 0.5)
+    };
+    h.click_at(h.screen(click_point));
+    assert_eq!(
+        h.app.presentation.focus,
+        Some(solicitar),
+        "clicking an arrow follows its target exactly"
+    );
+    assert!(h.app.presentation.camera.is_some());
+    h.settle_presentation();
+
+    // The arrowhead at the focused element is also a clickable way back.
+    h.click_at(h.screen(back_click_point));
+    assert_eq!(h.app.presentation.focus, Some(aprovado));
+    h.settle_presentation();
+
+    // Dock arrows act on the focused step: ← goes to the predecessor by the
+    // left incoming arrow, and → returns along the right-hand branch.
+    let previous = h.app.presentation.nav_prev_button;
+    h.click_at(previous.center());
+    assert_eq!(h.app.presentation.focus, Some(h.node_id("Negociar prazo")));
+    h.settle_presentation();
+    let next = h.app.presentation.nav_next_button;
+    h.click_at(next.center());
+    assert_eq!(h.app.presentation.focus, Some(aprovado));
+}
+
+#[test]
+fn presentation_right_advances_on_a_vertical_flow_and_left_backtracks() {
+    let mut h = Harness::new();
+    let mut diagram = Diagram::new("Fluxo vertical");
+    let start = diagram.add_node(NodeKind::StartEvent, "Início", 40.0, 20.0);
+    let first = diagram.add_node(NodeKind::Task, "Etapa A", 40.0, 190.0);
+    let second = diagram.add_node(NodeKind::Task, "Etapa B", 40.0, 370.0);
+    diagram.add_flow(start, first, "");
+    diagram.add_flow(first, second, "");
+    h.app.docs[h.app.active].diagram = diagram;
+
+    h.key(Key::F5, Modifiers::NONE);
+    h.idle(40);
+    assert_eq!(h.app.presentation.focus, Some(start));
+    // Even when the only arrow points down, → still means "advance".
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(first));
+    // The vertical branches respond to their own visual keys.
+    h.key(Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(start));
+    h.key(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(first));
+    h.key(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(second));
+    // No left-pointing arrow enters Etapa B; ← falls back to the visited step.
+    h.key(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.presentation.focus, Some(first));
+}
+
+#[test]
+fn presentation_entry_animation_blocks_old_chrome_until_drawers_leave() {
+    let mut h = Harness::new();
+    let before = h.diagram_snapshot();
+    let present_rect = h.app.present_button_rect;
+    assert!(present_rect.is_positive());
+    h.key(Key::F5, Modifiers::NONE);
+    assert!(h.app.presenting);
+    assert!(h.app.presentation.is_entering());
+    assert!(h.app.presentation.entry_progress() < 0.3);
+    assert_eq!(h.app.presentation.nav_dock, Rect::NOTHING);
+    assert!(h.app.canvas_rect.width() >= 1499.0);
+
+    // A click aimed at the toolbar while its drawer is still leaving must not
+    // reach the old button and restart or exit the presentation.
+    h.click_at(present_rect.center());
+    assert!(h.app.presenting && h.app.presentation.is_entering());
+    assert_eq!(h.diagram_snapshot(), before);
+
+    h.idle(8);
+    let progress = h.app.presentation.entry_progress();
+    assert!(progress > 0.0 && progress < 1.0);
+    // Edge bars do not compete with the entrance animation.
+    h.move_to(egui::pos2(750.0, 1.0));
+    h.frame(Vec::new());
+    assert!(!h.app.presentation.top_open);
+    assert_eq!(h.app.presentation.top_reveal, 0.0);
+    h.move_to(egui::pos2(750.0, 470.0));
+    h.idle(30);
+    assert!(!h.app.presentation.is_entering());
+    assert_eq!(h.app.presentation.entry_progress(), 1.0);
+    assert!(h.app.presentation.nav_dock.is_positive());
+    assert!(h.app.presentation.nav_next_button.is_positive());
+    // After the drawers are gone, the top edge reveals the exit bar normally.
+    h.move_to(egui::pos2(750.0, 1.0));
+    h.idle(20);
+    assert!(h.app.presentation.top_open);
+    assert!(h.app.presentation.exit_button.is_positive());
 }
 
 fn luminance(color: egui::Color32) -> f32 {

@@ -83,7 +83,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 74 testes automáticos
+cargo test                             # 78 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `panels.rs` | Painéis e menus | `top_bar` (marca, abas, desfazer/refazer, Exportar, Salvar como, tema, Salvar), `theme_toggle_button`, `toolbar` (Apresentar, Selecionar, Conectar, Grade, Encaixar, Precisão, Modo turbo, zoom, Ajustar), `status_bar`, `left_panel` (paleta), `right_panel` (abas), `central`, `menu_arquivo`, `menu_editar`, `menu_exibir`, `menu_ajuda`, `menu_exportar` |
 | `props.rs` | Abas do painel direito | `props_tab` (processo, raias, elemento, conexão), `check_tab` (pendências), `history_tab` (versões e desfazer) |
 | `overlays.rs` | Sobreposições e janelas | `overlays(ctx)` (busca rápida, janela "Criar a partir de", overlay de exclusão com blur, renomear no lugar, zoom, minimapa, menus de contexto, avisos, recuperação), `quick_next_tile_rects`, `windows(ctx)` (Ajuda, Sobre, sair, fechar aba) |
-| `presentation.rs` | Modo apresentação (quadro somente leitura e barras que entram/saem nas bordas) | `Presentation` (`top_reveal`, `top_bar`, `exit_button`, `fit_button`, `hint_active`), `Presentation::starting`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_chrome` |
+| `presentation.rs` | Modo apresentação guiado, câmera animada, entrada em gaveta e barras nas bordas | `Presentation`, `NavDirection`, `nav_choices`, `hit_nav_choice`, `Presentation::starting`, `starting_capture`, `HINT_TEXT`, `enter_presentation`, `exit_presentation`, `presentation_frame`, `presentation_entry_frame`, `presentation_chrome`, `presentation_dock`, `presentation_key`, `draw_canvas_guide` |
 | `updater.rs` | GitHub Releases, download verificado, janela de atualização e instalador silencioso | `Version`, `ReleaseInfo`, `parse_version`, `release_from_json`, `asset_url_matches`, `Sha256`, `fetch_latest_release`, `prepare_download_dir`, `download_installer`, `verify_installer`, `run_installer`, `open_release_page`, `Updater` (`auto_tick`, `start_check`, `start_download`, `poll`, `ui`), `UpdateAction`, `Phase` |
 | `ui.rs` | Temas e widgets | `Theme` (`Dark`/`Light`), `Palette` (`PALETTE_DARK`/`PALETTE_LIGHT`), `active_theme`, `palette`, `apply_style`, `kind_accent`, `blend_rgb`, `light_node_fill`, `light_node_tint_applies`, `rrect`, `rrect_stroke`, `outline`, `dashed`, `text_in_rect`, botões prontos |
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
@@ -160,9 +160,11 @@ recalculados e todos os diálogos ficam suprimidos.
   `backdrop_blur` (criado em `App::new` quando há contexto OpenGL).
 - `App.presenting: bool` e `App.presentation: Presentation` guardam o modo apresentação.
   `enter_presentation(ctx)` limpa seleção, popups, ferramentas e diálogos, desfaz um
-  arraste em andamento e liga `needs_fit`; `exit_presentation()` só desliga o modo, limpa
-  `drag` e volta a ajustar a vista. `present_button_rect` é a área do botão **Apresentar**
-  da barra de ferramentas (também usada pelos testes de interface).
+  arraste em andamento, escolhe o elemento inicial pelo `start_node` e agenda a câmera até
+  `View::fitted_presentation` (por isso não liga `needs_fit`; `needs_fit` fica só para a
+  captura assistida). `exit_presentation()` só desliga o modo, limpa `drag` e volta a
+  ajustar a vista. `present_button_rect` é a área do botão **Apresentar** da barra de
+  ferramentas (também usada pelos testes de interface).
 - `push_undo()` guarda um instantâneo antes de cada ação (limite de 100 passos) e marca
   `dirty`. `commit_edit(before)` é para edições contínuas de texto/campos e junta
   alterações feitas em menos de 700 ms num único passo de desfazer.
@@ -400,13 +402,52 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   zoom, seleção, portas, alças, marcadores de Precisão nem janelas. O canvas zera o
   `hovered` de edição em `canvas::show`; só o arraste com botão principal/do meio (que vira
   `DragState::Pan`), a roda e Ctrl+roda continuam ativos. `handle_shortcuts` aceita somente
-  ESC/F5, Ctrl+0, Ctrl+= e Ctrl+−; arquivos soltos são ignorados. A barra superior (título,
+  ESC/F5, as quatro setas de navegação, Ctrl+0, Ctrl+= e Ctrl+−; arquivos soltos são
+  ignorados.
+  - **Tour guiado:** ao entrar, `start_node` escolhe o evento de início (ou a primeira
+    raiz/elemento no canto superior esquerdo) e o destaca com um anel. O tour ignora
+    `TextNote`. `nav_choices` transforma cada fluxo adjacente ao foco numa escolha: saídas
+    avançam para o destino, entradas retornam à origem. A direção de uma escolha é a do
+    último trecho do traçado (a ponta da seta); ao voltar, é a oposta. `←` prefere a
+    entrada à esquerda e, sem ela, recua pelo histórico de elementos visitados; `→` prefere
+    a saída à direita e, sem ela, segue a primeira saída existente (por isso avança mesmo
+    num fluxo vertical). `↑/↓` só escolhem um caminho quando a direção visual existe (saída
+    correspondente ou, na falta dela, entrada cuja seta aponta ao contrário); nunca usam o
+    histórico. Em caso de mais de uma seta na mesma direção, vence a mais próxima; clicar
+    numa seta do diagrama (`hit_nav_choice` em `canvas::show`) escolhe o fluxo exato.
+    `presentation_key` e `presentation_activate_flow` chamam `presentation_goto`, que limpa
+    o estado de clique, guarda o nó anterior no histórico (limite de 512) e agenda uma
+    `CameraMove` de 0,44 s. A câmera usa interpolação com ease-in-out cúbico até centralizar
+    o nó na área acima da barra de navegação, mantendo o zoom entre 1,0 e 1,55. Roda,
+    arraste e controles de zoom cancelam a animação de câmera antes de alterar a vista.
+  - **Barra de navegação:** `presentation_dock` fica sempre visível no rodapé (exceto
+    enquanto a barra inferior de borda está aberta), com botões de anterior/próximo
+    desenhados por `nav_arrow_button` (as fontes embutidas não têm glifos de seta), o nome
+    do foco e um subtítulo com as direções disponíveis. Os botões chamam a mesma lógica
+    de `presentation_key(Left/Right)`; `nav_dock`, `nav_prev_button` e `nav_next_button`
+    ficam em `Presentation` para os testes. Passar o ponteiro numa seta adjacente guarda
+    `nav_hover` e mostra uma dica com o destino; a linha inteira da seta e sua ponta são
+    áreas de clique (raio de 11 px em coordenadas de tela).
+  - **Entrada em gaveta:** `Presentation::starting` liga `entering`; durante 0,5 s
+    `presentation_entry_frame` desenha o quadro de apresentação em tela cheia numa camada
+    de fundo e redesenha os cinco painéis do editor por cima. Os shapes de cada painel são
+    registrados por índice na `PaintList` e deslocados por `transform_range`: barra
+    superior e barra de ferramentas sobem, status desce, paleta vai para a esquerda e
+    inspetor para a direita, com atrasos escalonados (`ENTRY_DELAYS`) e ease-in-out cúbico.
+    Um `Area` de `Order::Foreground` cobre a tela durante a animação e impede cliques nos
+    painéis em movimento. A câmera parte da vista do editor e chega ao ajuste de
+    apresentação em 0,54 s. Em capturas assistidas, `starting_capture` já começa sem
+    animação de entrada para o PNG ser determinístico.
+  - `View::fit_presentation` deixa 60 px no topo e 92 px embaixo para o aviso, a barra de
+    navegação e as barras de borda. `fit_presentation_animated` anima o botão
+    **Ajustar à tela** e Ctrl+0; `fit_presentation` é o ajuste imediato usado pela captura.
+
+  A barra superior (título,
   **Sair da apresentação · ESC**) e a inferior (zoom e **Ajustar à tela**) ficam recolhidas
   fora da janela e deslizam em 0,16 s quando o ponteiro entra nos 8 px da borda
   correspondente (`EDGE_ZONE`), permanecendo abertas enquanto o ponteiro está sobre elas.
   O fechamento da janela com alterações não salvas cancela o fechamento, sai da
-  apresentação e abre o diálogo normal de salvar. A vista usa `View::fit_presentation`
-  (margem maior em cima/baixo para o aviso e as barras não cobrirem o diagrama), não o
+  apresentação e abre o diálogo normal de salvar. A vista de apresentação não usa o
   `fit_clean` das exportações. Em capturas assistidas o ponteiro é ignorado para as barras
   ficarem fechadas e o primeiro ajuste espera 4 quadros para a janela terminar de mudar o
   tamanho.
@@ -415,8 +456,9 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   `ViewportCommand::CancelClose` até a pessoa decidir.
 - **Repintura sob demanda:** em repouso, `App::frame` só chama `request_repaint_after` para
   avisos temporários, autosave pendente, exportação PNG, captura e aviso do modo
-  apresentação. Nesse modo, só há repintura contínua durante a animação das barras; em
-  repouso valem as mesmas regras de autosave e do aviso. Durante um arraste
+  apresentação. Nesse modo, só há repintura contínua durante a animação de entrada, o
+  movimento da câmera, o pulso do destaque ou a animação das barras; em repouso valem as
+  mesmas regras de autosave e do aviso. Durante um arraste
   (`drag.is_some()`) ou com `palette_drop_active`, pede repintura contínua para as guias,
   alças e o blur responderem na hora; isso para assim que o botão é solto. Não peça
   repintura contínua sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
@@ -590,7 +632,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   finitos sem laço infinito e `View` que rejeita geometria não finita.
 - `src/app.rs::tests` (1 teste): `safe_file_stem` contra separadores, caracteres
   reservados/controle, nomes de dispositivo, vazio e tamanho excessivo.
-- `src/tests.rs` (26 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/tests.rs` (30 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
     exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
@@ -606,7 +648,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
     dos preenchimentos chapados do tema claro em todos os tipos de nó;
   - modo apresentação: somente leitura, atalhos bloqueados, barras que entram/saem nas
     bordas, saída por ESC, aviso renovado, fechamento com trabalho não salvo e rollback de
-    arraste interrompido;
+    arraste interrompido; navegação guiada por todas as direções (incluindo fluxo vertical
+    e fallback do histórico), escolha exata de um ramo por clique na seta, botões de
+    anterior/próximo da barra de navegação, centralização animada da câmera, bloqueio de
+    cliques durante a entrada em gaveta e progresso da animação de entrada;
   - criar a partir de: arrastar um tipo da janela até o ponto desejado (clique simples não
     cria), fantasma e seta ao vivo, soltar dentro/fora do quadro, um único desfazer, e
     Precisão replanejando ao vivo a seta nova e as setas existentes durante o arraste;
@@ -614,7 +659,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **74 testes** (13 de `io.rs`, 10 de `routing.rs`, 26 de `tests.rs`,
+  roteiro). Total: **78 testes** (13 de `io.rs`, 10 de `routing.rs`, 30 de `tests.rs`,
   16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de
   `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
   `check_updates: false` e `last_update_check: 0`.

@@ -77,7 +77,15 @@ impl View {
     /// Fit while presenting: leave room for the start hint and the edge bars,
     /// which overlap the top and bottom of the window when they slide in.
     pub fn fit_presentation(&mut self, rect: Rect, bounds: Rect) {
-        self.fit_padded(rect, bounds, vec2(40.0, 56.0), 60.0);
+        self.fit_padded(rect, bounds, vec2(40.0, 92.0), 60.0);
+    }
+
+    /// A fitted presentation view without changing the current one. Used as
+    /// the destination of the animated camera when a presentation starts.
+    pub fn fitted_presentation(rect: Rect, bounds: Rect) -> Self {
+        let mut view = Self::default();
+        view.fit_presentation(rect, bounds);
+        view
     }
 
     fn fit_padded(&mut self, rect: Rect, bounds: Rect, pad: Vec2, top: f32) {
@@ -370,7 +378,7 @@ fn draw_lanes(ui: &Ui, p: &Painter, rect: Rect, view: View, d: &Diagram, t: &Pal
     outline(p, outer, 6.0, Stroke::new(1.3_f32, t.lane_outer));
 }
 
-fn arrow_head(p: &Painter, pts: &[Pos2], color: Color32, zoom: f32) {
+pub(crate) fn arrow_head(p: &Painter, pts: &[Pos2], color: Color32, zoom: f32) {
     if pts.len() < 2 {
         return;
     }
@@ -783,6 +791,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let hovered = over_canvas && !presenting;
     let view = app.view;
     let world = pos.map(|p| view.to_world(rect, p));
+    let nav_choices = if presenting {
+        app.presentation
+            .focus
+            .map(|focus| crate::presentation::nav_choices(&app.docs[idx].diagram, focus))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let nav_hit = if presenting && over_canvas {
+        pos.and_then(|p| crate::presentation::hit_nav_choice(&nav_choices, view, rect, p))
+    } else {
+        None
+    };
+    if presenting {
+        app.presentation.nav_hover = nav_hit;
+    }
 
     let single_sel: Option<Id> = if app.selection.len() == 1 {
         app.selection.iter().next().copied()
@@ -877,11 +901,20 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if presenting {
         // Dragging the diagram itself pans the view; it never selects or moves
         // anything. Wheel and Ctrl+wheel keep their usual scroll/zoom behavior.
+        if over_canvas && ptr.button_pressed(egui::PointerButton::Primary) {
+            app.presentation.nav_press = nav_hit.map(|flow| {
+                (
+                    flow,
+                    pos.unwrap_or_else(|| view.to_screen(rect, pos2(0.0, 0.0))),
+                )
+            });
+        }
         let starting_pan = over_canvas
             && (ptr.button_pressed(egui::PointerButton::Primary)
                 || ptr.button_pressed(egui::PointerButton::Middle))
             && !matches!(app.drag, Some(DragState::Pan));
         if starting_pan {
+            app.stop_presentation_camera();
             // The pointer may have moved in the same frame as the press; that
             // pre-press travel must not pan the view.
             app.view.pan -= ptr.delta();
@@ -890,14 +923,20 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if over_canvas && !ptr.any_down() {
             if (zoom_delta - 1.0).abs() > 0.001 {
                 if let Some(p) = pos {
+                    app.stop_presentation_camera();
                     app.view.zoom_around(rect, p, zoom_delta);
                 }
             } else if scroll != Vec2::ZERO {
+                app.stop_presentation_camera();
                 app.view.pan += scroll;
             }
         }
         if over_canvas && !matches!(app.drag, Some(DragState::Pan)) {
-            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            ui.ctx().set_cursor_icon(if nav_hit.is_some() {
+                CursorIcon::PointingHand
+            } else {
+                CursorIcon::Grab
+            });
         }
     }
 
@@ -909,12 +948,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if ptr.any_down() {
             let d = ptr.delta();
             if d != Vec2::ZERO {
+                if presenting {
+                    app.stop_presentation_camera();
+                }
                 app.last_canvas_click = None;
             }
             app.view.pan += d;
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         } else {
             app.drag = None;
+        }
+    }
+
+    if presenting && ptr.button_released(egui::PointerButton::Primary) {
+        if let Some((flow, pressed_at)) = app.presentation.nav_press.take() {
+            let released_at = pos.or_else(|| ui.input(|i| i.pointer.latest_pos()));
+            if released_at.is_some_and(|point| (point - pressed_at).length() <= 7.0) {
+                app.presentation_activate_flow(flow);
+            }
         }
     }
 
@@ -1469,6 +1520,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             export_light,
             turbo,
         );
+    }
+
+    if presenting {
+        crate::presentation::draw_canvas_guide(app, ui, &painter, rect);
     }
 
     // Ghost of the successor while it is dragged out of the creation window.

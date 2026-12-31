@@ -269,9 +269,7 @@ impl App {
             app.open_path(path);
         }
         if start_in_presentation && app.shot.is_some() {
-            app.presenting = true;
-            app.presentation = crate::presentation::Presentation::starting();
-            app.needs_fit = true;
+            app.start_presentation_capture();
         }
         app.backdrop_blur = cc.gl.as_ref().and_then(|gl| {
             crate::backdrop::BackdropBlur::new(Arc::clone(gl))
@@ -1295,6 +1293,7 @@ impl App {
             let mut fit = false;
             let mut zoom_in = false;
             let mut zoom_out = false;
+            let mut navigation = Vec::new();
             ctx.input(|i| {
                 if i.key_pressed(Key::Escape) || i.key_pressed(Key::F5) {
                     leave = true;
@@ -1309,6 +1308,22 @@ impl App {
                 if cmd && i.key_pressed(Key::Minus) {
                     zoom_out = true;
                 }
+                if !cmd && !i.modifiers.alt {
+                    for key in [
+                        Key::ArrowLeft,
+                        Key::ArrowUp,
+                        Key::ArrowRight,
+                        Key::ArrowDown,
+                    ] {
+                        if i.key_pressed(key) {
+                            if let Some(direction) =
+                                crate::presentation::NavDirection::from_key(key)
+                            {
+                                navigation.push(direction);
+                            }
+                        }
+                    }
+                }
             });
             if leave {
                 self.exit_presentation();
@@ -1316,12 +1331,17 @@ impl App {
                 return;
             }
             if fit {
-                self.fit_presentation();
+                self.fit_presentation_animated();
+            }
+            for direction in navigation {
+                self.presentation_key(direction);
             }
             if zoom_in {
+                self.stop_presentation_camera();
                 self.zoom_by(1.2);
             }
             if zoom_out {
+                self.stop_presentation_camera();
                 self.zoom_by(1.0 / 1.2);
             }
             return;

@@ -3,14 +3,16 @@
 Guia curto para o próximo agente decidir o que fazer depois. As prioridades devem ser
 confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12).
 
-## Estado atual (23/12/2026)
+## Estado atual (30/12/2026)
 
 - **Edição:** 12 tipos de elementos BPMN, raias, abas com desfazer/refazer, criação
   encadeada a partir de um elemento arrastando o novo tipo até o ponto desejado,
   conexões com trajetos ajustáveis, Precisão recalculando setas em tempo real durante o
   arraste, alinhamento magnético, exclusão arrastando para a paleta e modo turbo.
 - **Visualização:** temas claro e escuro, com preenchimento chapado por categoria no tema
-  claro, além do modo apresentação somente leitura com barras que aparecem nas bordas.
+  claro, além do modo apresentação somente leitura com navegação guiada pelas setas do
+  fluxo e pelo teclado, câmera animada, barras que aparecem nas bordas e entrada em
+  gaveta dos painéis do editor.
 - **Arquivos:** projeto nativo `.bpm` (JSON legível), leitura de `.gflow` e `.fluxo`
   antigos, importação de `.bpm` do Bizagi Modeler (XPDL 2.2 em ZIP, com raias largas),
   exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,

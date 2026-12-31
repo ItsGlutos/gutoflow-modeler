@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Presentation mode: a read-only view of the diagram with auto-hiding edge controls.
+//! Presentation mode: a read-only, guided tour of the flow with smooth camera
+//! transitions, clickable arrows, auto-hiding edge controls and a drawer-style
+//! exit animation for the editor chrome.
 
 use crate::app::App;
-use crate::canvas::{self, DragState, Tool};
+use crate::canvas::{self, DragState, Tool, View};
+use crate::model::{display_name, Diagram, Id, NodeKind};
 use crate::ui::*;
+use eframe::egui::emath::TSTransform;
+use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{
-    self, pos2, vec2, Align2, Button, Color32, Context, CornerRadius, Frame, Id, Layout, Margin,
-    Order, Rect, RichText, Stroke,
+    self, pos2, vec2, Align2, Button, Color32, Context, CornerRadius, Frame, Id as UiId, Key,
+    LayerId, Layout, Margin, Order, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2,
 };
 use std::time::{Duration, Instant};
 
@@ -20,6 +26,128 @@ const EDGE_ZONE: f32 = 8.0;
 const STAY_ZONE: f32 = 10.0;
 const SLIDE_SECONDS: f32 = 0.16;
 const HINT_SECONDS: f32 = 6.0;
+/// Duration of each drawer leaving through its screen edge.
+const ENTRY_DRAWER_SECONDS: f32 = 0.42;
+/// All drawers are gone after the last staggered delay plus their slide.
+const ENTRY_SECONDS: f32 = 0.50;
+/// Delays (seconds) in the order top bar, toolbar, status bar, palette, inspector.
+const ENTRY_DELAYS: [f32; 5] = [0.0, 0.03, 0.08, 0.04, 0.06];
+const ENTRY_DISTANCES: [f32; 5] = [50.0, 38.0, 27.0, 228.0, 308.0];
+const CAMERA_SECONDS: f32 = 0.44;
+const ENTRY_CAMERA_SECONDS: f32 = 0.54;
+const FOCUS_PULSE_SECONDS: f32 = 0.30;
+const NAV_HIT_RADIUS: f32 = 11.0;
+
+/// One of the four visual directions of a flow arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavDirection {
+    Left,
+    Up,
+    Right,
+    Down,
+}
+
+impl NavDirection {
+    pub fn from_key(key: Key) -> Option<Self> {
+        match key {
+            Key::ArrowLeft => Some(Self::Left),
+            Key::ArrowUp => Some(Self::Up),
+            Key::ArrowRight => Some(Self::Right),
+            Key::ArrowDown => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+        }
+    }
+
+    pub fn label_pt(self) -> &'static str {
+        match self {
+            Self::Left => "esquerda",
+            Self::Right => "direita",
+            Self::Up => "cima",
+            Self::Down => "baixo",
+        }
+    }
+}
+
+/// An adjacent connection that the guided presentation can follow.
+#[derive(Clone, Debug)]
+pub struct NavChoice {
+    pub flow: Id,
+    pub other: Id,
+    /// Direction to travel from the current element (the arrowhead direction
+    /// when moving forward, its opposite when going back to the source).
+    pub direction: NavDirection,
+    pub forward: bool,
+    pub points: Vec<Pos2>,
+    pub distance: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct CameraMove {
+    from: View,
+    to: View,
+    elapsed: f32,
+    duration: f32,
+}
+
+impl CameraMove {
+    fn new(from: View, to: View, duration: f32) -> Self {
+        Self {
+            from,
+            to,
+            elapsed: 0.0,
+            duration,
+        }
+    }
+
+    fn advance(&mut self, dt: f32, view: &mut View) -> bool {
+        self.elapsed += dt;
+        let t = (self.elapsed / self.duration).clamp(0.0, 1.0);
+        let eased = ease_in_out_cubic(t);
+        view.pan = self.from.pan + (self.to.pan - self.from.pan) * eased;
+        view.zoom = self.from.zoom + (self.to.zoom - self.from.zoom) * eased;
+        t >= 1.0
+    }
+}
+
+#[derive(Clone, Debug)]
+struct EntryAnimation {
+    elapsed: f32,
+}
+
+impl EntryAnimation {
+    #[cfg(test)]
+    fn overall_progress(&self) -> f32 {
+        (self.elapsed / ENTRY_SECONDS).clamp(0.0, 1.0)
+    }
+
+    /// Translation applied to each editor drawer (top bar, toolbar, status,
+    /// palette, inspector) in this frame.
+    fn offsets(&self) -> [Vec2; 5] {
+        let mut offsets = [Vec2::ZERO; 5];
+        for (index, offset) in offsets.iter_mut().enumerate() {
+            let local =
+                ((self.elapsed - ENTRY_DELAYS[index]) / ENTRY_DRAWER_SECONDS).clamp(0.0, 1.0);
+            let eased = ease_in_out_cubic(local);
+            let distance = ENTRY_DISTANCES[index] * eased;
+            *offset = match index {
+                0 | 1 => vec2(0.0, -distance),
+                2 => vec2(0.0, distance),
+                3 => vec2(-distance, 0.0),
+                _ => vec2(distance, 0.0),
+            };
+        }
+        offsets
+    }
+}
 
 /// Transient UI state while presentation mode is active.
 #[derive(Clone, Debug)]
@@ -34,6 +162,23 @@ pub struct Presentation {
     pub bottom_bar: Rect,
     pub exit_button: Rect,
     pub fit_button: Rect,
+    /// Entry animation in progress; `None` means the editor chrome is gone.
+    entering: Option<EntryAnimation>,
+    /// Element currently highlighted by the guided tour.
+    pub focus: Option<Id>,
+    /// Elements visited before the current one, used as the ← fallback.
+    pub history: Vec<Id>,
+    /// Smooth camera movement currently being interpolated.
+    pub camera: Option<CameraMove>,
+    /// Seconds since the focus changed, for the highlight's entrance pulse.
+    pub focus_pulse: f32,
+    /// Connection under the pointer, if it is a valid guided choice.
+    pub nav_hover: Option<Id>,
+    /// Flow pressed on the canvas, resolved on release when it was a click.
+    pub nav_press: Option<(Id, Pos2)>,
+    pub nav_dock: Rect,
+    pub nav_prev_button: Rect,
+    pub nav_next_button: Rect,
 }
 
 impl Default for Presentation {
@@ -48,12 +193,32 @@ impl Default for Presentation {
             bottom_bar: Rect::NOTHING,
             exit_button: Rect::NOTHING,
             fit_button: Rect::NOTHING,
+            entering: None,
+            focus: None,
+            history: Vec::new(),
+            camera: None,
+            focus_pulse: FOCUS_PULSE_SECONDS,
+            nav_hover: None,
+            nav_press: None,
+            nav_dock: Rect::NOTHING,
+            nav_prev_button: Rect::NOTHING,
+            nav_next_button: Rect::NOTHING,
         }
     }
 }
 
 impl Presentation {
     pub(crate) fn starting() -> Self {
+        Self {
+            hint_started: Some(Instant::now()),
+            entering: Some(EntryAnimation { elapsed: 0.0 }),
+            ..Self::default()
+        }
+    }
+
+    /// Presentation shown by an unattended capture: already in place, with no
+    /// entry animation, so the screenshot is deterministic.
+    pub(crate) fn starting_capture() -> Self {
         Self {
             hint_started: Some(Instant::now()),
             ..Self::default()
@@ -65,11 +230,45 @@ impl Presentation {
             .is_some_and(|start| start.elapsed().as_secs_f32() < HINT_SECONDS)
     }
 
-    fn is_animating(&self) -> bool {
+    pub fn is_entering(&self) -> bool {
+        self.entering.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn entry_progress(&self) -> f32 {
+        self.entering
+            .as_ref()
+            .map_or(1.0, EntryAnimation::overall_progress)
+    }
+
+    pub fn is_animating(&self) -> bool {
         let top_target = if self.top_open { 1.0 } else { 0.0 };
         let bottom_target = if self.bottom_open { 1.0 } else { 0.0 };
-        (self.top_reveal - top_target).abs() > f32::EPSILON
+        self.entering.is_some()
+            || self.camera.is_some()
+            || (self.focus.is_some() && self.focus_pulse < FOCUS_PULSE_SECONDS)
+            || (self.top_reveal - top_target).abs() > f32::EPSILON
             || (self.bottom_reveal - bottom_target).abs() > f32::EPSILON
+    }
+
+    fn advance(&mut self, dt: f32, view: &mut View) -> bool {
+        if let Some(entry) = &mut self.entering {
+            entry.elapsed = (entry.elapsed + dt).min(ENTRY_SECONDS);
+            if entry.elapsed >= ENTRY_SECONDS {
+                self.entering = None;
+            }
+        }
+        let mut camera_done = false;
+        if let Some(camera) = &mut self.camera {
+            camera_done = camera.advance(dt, view);
+        }
+        if camera_done {
+            self.camera = None;
+        }
+        if self.focus.is_some() {
+            self.focus_pulse = (self.focus_pulse + dt).min(FOCUS_PULSE_SECONDS);
+        }
+        self.is_animating()
     }
 }
 
@@ -78,12 +277,231 @@ fn ease_out(value: f32) -> f32 {
     1.0 - (1.0 - value).powi(3)
 }
 
+fn ease_in_out_cubic(value: f32) -> f32 {
+    let value = value.clamp(0.0, 1.0);
+    if value < 0.5 {
+        4.0 * value * value * value
+    } else {
+        1.0 - (-2.0 * value + 2.0).powi(3) * 0.5
+    }
+}
+
 fn move_towards(current: f32, target: f32, step: f32) -> f32 {
     if current < target {
         (current + step).min(target)
     } else {
         (current - step).max(target)
     }
+}
+
+fn is_tour_node(node: &crate::model::Node) -> bool {
+    node.kind != NodeKind::TextNote
+}
+
+fn direction_of(delta: Vec2) -> Option<NavDirection> {
+    if delta.x.abs() >= delta.y.abs() {
+        if delta.x > 0.0 {
+            Some(NavDirection::Right)
+        } else if delta.x < 0.0 {
+            Some(NavDirection::Left)
+        } else {
+            None
+        }
+    } else if delta.y > 0.0 {
+        Some(NavDirection::Down)
+    } else if delta.y < 0.0 {
+        Some(NavDirection::Up)
+    } else {
+        None
+    }
+}
+
+/// The arrowhead direction of a route. The final segment is the one entering
+/// the destination, so it is the visual direction a person follows with the
+/// keyboard (for a loop-back that enters a node from below, that is ↑).
+fn flow_arrow_direction(
+    diagram: &Diagram,
+    flow: &crate::model::Flow,
+    points: &[Pos2],
+) -> Option<NavDirection> {
+    for pair in points.windows(2).rev() {
+        let delta = pair[1] - pair[0];
+        if delta.length() > 4.0 {
+            if let Some(direction) = direction_of(delta) {
+                return Some(direction);
+            }
+        }
+    }
+    let from = diagram.node(flow.from)?.center();
+    let to = diagram.node(flow.to)?.center();
+    direction_of(to - from)
+}
+
+/// The first element of a guided tour: a start event when there is one, then a
+/// root with no incoming flow, then the top-left element of the diagram.
+pub(crate) fn start_node(diagram: &Diagram) -> Option<Id> {
+    let mut nodes: Vec<&crate::model::Node> = diagram
+        .nodes
+        .iter()
+        .filter(|node| is_tour_node(node))
+        .collect();
+    if nodes.is_empty() {
+        return None;
+    }
+    nodes.sort_by(|a, b| {
+        a.y.total_cmp(&b.y)
+            .then_with(|| a.x.total_cmp(&b.x))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    if let Some(start) = nodes.iter().find(|node| node.kind == NodeKind::StartEvent) {
+        return Some(start.id);
+    }
+    let roots: Vec<Id> = nodes
+        .iter()
+        .filter(|node| !diagram.flows.iter().any(|flow| flow.to == node.id))
+        .map(|node| node.id)
+        .collect();
+    if let Some(first) = nodes.iter().find(|node| roots.contains(&node.id)) {
+        return Some(first.id);
+    }
+    nodes.first().map(|node| node.id)
+}
+
+/// Adjacent arrows at the focused element in both directions: outgoing flows
+/// advance to their target, incoming flows go back to their source.
+pub fn nav_choices(diagram: &Diagram, current: Id) -> Vec<NavChoice> {
+    let Some(here) = diagram.node(current) else {
+        return Vec::new();
+    };
+    let mut choices = Vec::new();
+    for flow in &diagram.flows {
+        let other = if flow.from == current && flow.to != current {
+            flow.to
+        } else if flow.to == current && flow.from != current {
+            flow.from
+        } else {
+            continue;
+        };
+        let Some(node) = diagram.node(other) else {
+            continue;
+        };
+        if !is_tour_node(node) {
+            continue;
+        }
+        let points = diagram.flow_points(flow);
+        let Some(arrow) = flow_arrow_direction(diagram, flow, &points) else {
+            continue;
+        };
+        let forward = flow.from == current;
+        choices.push(NavChoice {
+            flow: flow.id,
+            other,
+            direction: if forward { arrow } else { arrow.opposite() },
+            forward,
+            points,
+            distance: (node.center() - here.center()).length(),
+        });
+    }
+    choices
+}
+
+fn forward_rank(direction: NavDirection) -> u8 {
+    match direction {
+        NavDirection::Right => 0,
+        NavDirection::Down => 1,
+        NavDirection::Up => 2,
+        NavDirection::Left => 3,
+    }
+}
+
+/// Flows selected by a keyboard direction. → always tries a forward path and
+/// ← always tries a path back; ↑/↓ require a matching path and never fall back
+/// to an unrelated branch. If two arrows share a direction, the nearest one is
+/// followed and clicking either arrow picks the exact branch.
+fn candidate_flows(choices: &[NavChoice], key: NavDirection) -> Vec<Id> {
+    let mut forward: Vec<&NavChoice> = choices.iter().filter(|c| c.forward).collect();
+    let mut backward: Vec<&NavChoice> = choices.iter().filter(|c| !c.forward).collect();
+    forward.sort_by(|a, b| {
+        forward_rank(a.direction)
+            .cmp(&forward_rank(b.direction))
+            .then_with(|| a.distance.total_cmp(&b.distance))
+            .then_with(|| a.flow.cmp(&b.flow))
+    });
+    backward.sort_by(|a, b| {
+        a.distance
+            .total_cmp(&b.distance)
+            .then_with(|| a.flow.cmp(&b.flow))
+    });
+    let chosen: Vec<&NavChoice> = match key {
+        NavDirection::Right => {
+            let right: Vec<&NavChoice> = forward
+                .iter()
+                .copied()
+                .filter(|c| c.direction == NavDirection::Right)
+                .collect();
+            if right.is_empty() {
+                forward
+            } else {
+                right
+            }
+        }
+        NavDirection::Left => backward
+            .iter()
+            .copied()
+            .filter(|c| c.direction == NavDirection::Left)
+            .collect(),
+        NavDirection::Up | NavDirection::Down => {
+            let forward_match: Vec<&NavChoice> = forward
+                .iter()
+                .copied()
+                .filter(|c| c.direction == key)
+                .collect();
+            if !forward_match.is_empty() {
+                forward_match
+            } else {
+                backward
+                    .iter()
+                    .copied()
+                    .filter(|c| c.direction == key)
+                    .collect()
+            }
+        }
+    };
+    chosen.into_iter().map(|choice| choice.flow).collect()
+}
+
+fn point_segment_distance(point: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let length_sq = ab.length_sq();
+    if length_sq <= f32::EPSILON {
+        return (point - a).length();
+    }
+    let t = ((point - a).dot(ab) / length_sq).clamp(0.0, 1.0);
+    (point - (a + ab * t)).length()
+}
+
+/// Screen-space hit test over every adjacent arrow's whole route (plus the
+/// arrowhead), so a click is forgiving without making unrelated arrows active.
+pub fn hit_nav_choice(choices: &[NavChoice], view: View, rect: Rect, pointer: Pos2) -> Option<Id> {
+    let mut best: Option<(f32, Id)> = None;
+    for choice in choices {
+        let screen: Vec<Pos2> = choice
+            .points
+            .iter()
+            .map(|point| view.to_screen(rect, *point))
+            .collect();
+        let mut distance = f32::INFINITY;
+        for pair in screen.windows(2) {
+            distance = distance.min(point_segment_distance(pointer, pair[0], pair[1]));
+        }
+        if let Some(last) = screen.last() {
+            distance = distance.min((pointer - *last).length() - 2.0);
+        }
+        if distance <= NAV_HIT_RADIUS && best.is_none_or(|(current, _)| distance < current) {
+            best = Some((distance, choice.flow));
+        }
+    }
+    best.map(|(_, flow)| flow)
 }
 
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -96,6 +514,16 @@ fn with_alpha(color: Color32, alpha: f32) -> Color32 {
 }
 
 impl App {
+    /// Starts the unattended presentation capture with the tour already on its
+    /// first element and no entry animation, so the PNG is deterministic.
+    pub(crate) fn start_presentation_capture(&mut self) {
+        self.presenting = true;
+        self.presentation = Presentation::starting_capture();
+        self.presentation.focus = start_node(&self.docs[self.active].diagram);
+        self.presentation.focus_pulse = FOCUS_PULSE_SECONDS;
+        self.needs_fit = true;
+    }
+
     /// Hides the editor chrome and makes the canvas a read-only presentation view.
     pub fn enter_presentation(&mut self, ctx: &Context) {
         if self.presenting || self.image_export.is_some() || self.shot.is_some() {
@@ -110,6 +538,13 @@ impl App {
         self.drag = None;
         self.presenting = true;
         self.presentation = Presentation::starting();
+        let window = ctx.screen_rect();
+        let diagram = &self.docs[self.active].diagram;
+        self.presentation.focus = start_node(diagram);
+        self.presentation.focus_pulse = 0.0;
+        let target = View::fitted_presentation(window, diagram.bounds());
+        self.presentation.camera = Some(CameraMove::new(self.view, target, ENTRY_CAMERA_SECONDS));
+        self.needs_fit = false;
         self.tool = Tool::Select;
         self.connect_from = None;
         self.selection.clear();
@@ -126,7 +561,6 @@ impl App {
         self.exit_prompt = false;
         self.show_help = false;
         self.show_about = false;
-        self.needs_fit = true;
         ctx.memory_mut(|memory| memory.close_popup());
         ctx.request_repaint();
     }
@@ -144,8 +578,20 @@ impl App {
         self.needs_fit = true;
     }
 
-    /// One frame of presentation mode: only the diagram, the edge bars and the start hint.
+    /// One frame of presentation mode: the diagram, its guided navigation and
+    /// the edge controls. The first frames animate the editor chrome away.
     pub fn presentation_frame(&mut self, ctx: &Context) {
+        let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.1);
+        self.presentation.advance(dt, &mut self.view);
+        if self.presentation.is_entering() {
+            self.presentation_entry_frame(ctx);
+            ctx.request_repaint();
+            if self.autosave && self.docs.iter().any(|d| d.dirty) {
+                ctx.request_repaint_after(Duration::from_secs(4));
+            }
+            self.screenshot_tick(ctx);
+            return;
+        }
         egui::CentralPanel::default()
             .frame(Frame::NONE)
             .show(ctx, |ui| canvas::show(self, ui));
@@ -168,6 +614,198 @@ impl App {
             ctx.request_repaint_after(Duration::from_secs(4));
         }
         self.screenshot_tick(ctx);
+    }
+
+    /// Draws the presentation canvas underneath the editor chrome and lets
+    /// each panel leave through its own screen edge, like a drawer closing.
+    fn presentation_entry_frame(&mut self, ctx: &Context) {
+        let window = ctx.screen_rect();
+        // A foreground shield keeps clicks from reaching the panels while
+        // they are moving out. The presentation itself is already read-only.
+        egui::Area::new(UiId::new("presentation_entry_shield"))
+            .order(Order::Foreground)
+            .fixed_pos(window.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.allocate_exact_size(window.size(), Sense::click_and_drag());
+            });
+
+        // Panels are painted in the normal background layer, so this full
+        // screen canvas must be added first and directly to that layer.
+        let mut underlay = Ui::new(
+            ctx.clone(),
+            UiId::new("presentation_underlay"),
+            egui::UiBuilder::new()
+                .max_rect(window)
+                .layer_id(LayerId::background()),
+        );
+        underlay.set_clip_rect(window);
+        canvas::show(self, &mut underlay);
+
+        let background_shapes = |ctx: &Context| {
+            ctx.graphics(|graphics| {
+                graphics
+                    .get(LayerId::background())
+                    .map_or(0, |list| list.all_entries().len())
+            })
+        };
+        let mut ranges = [(0usize, 0usize); 5];
+        let mut start = background_shapes(ctx);
+        self.top_bar(ctx);
+        ranges[0] = (start, background_shapes(ctx));
+        start = ranges[0].1;
+        self.toolbar(ctx);
+        ranges[1] = (start, background_shapes(ctx));
+        start = ranges[1].1;
+        self.status_bar(ctx);
+        ranges[2] = (start, background_shapes(ctx));
+        start = ranges[2].1;
+        self.left_panel(ctx);
+        ranges[3] = (start, background_shapes(ctx));
+        start = ranges[3].1;
+        self.right_panel(ctx);
+        ranges[4] = (start, background_shapes(ctx));
+
+        let offsets = self
+            .presentation
+            .entering
+            .as_ref()
+            .map(EntryAnimation::offsets)
+            .unwrap_or([Vec2::ZERO; 5]);
+        ctx.graphics_mut(|graphics| {
+            if let Some(list) = graphics.get_mut(LayerId::background()) {
+                for (index, (start, end)) in ranges.into_iter().enumerate() {
+                    if end > start {
+                        list.transform_range(
+                            ShapeIdx(start),
+                            ShapeIdx(end),
+                            TSTransform::from_translation(offsets[index]),
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    pub(crate) fn fit_presentation_animated(&mut self) {
+        if self.canvas_rect.width() <= 60.0 {
+            return;
+        }
+        let bounds = self.docs[self.active].diagram.bounds();
+        let target = View::fitted_presentation(self.canvas_rect, bounds);
+        self.presentation.camera = Some(CameraMove::new(self.view, target, CAMERA_SECONDS));
+        self.needs_fit = false;
+    }
+
+    pub(crate) fn stop_presentation_camera(&mut self) {
+        self.presentation.camera = None;
+    }
+
+    /// Destination view for a highlighted element: centred in the free area
+    /// above the navigation dock, keeping a comfortable zoom level.
+    fn presentation_focus_view(&self, id: Id) -> Option<View> {
+        let node = self.docs[self.active].diagram.node(id)?;
+        let rect = self.canvas_rect;
+        if rect.width() <= 60.0 || rect.height() <= 60.0 {
+            return None;
+        }
+        let usable = Rect::from_min_max(
+            pos2(rect.left() + 70.0, rect.top() + 68.0),
+            pos2(
+                (rect.right() - 70.0).max(rect.left() + 140.0),
+                (rect.bottom() - 104.0).max(rect.top() + 180.0),
+            ),
+        );
+        let zoom = if self.view.zoom < 1.0 {
+            1.05
+        } else if self.view.zoom > 1.55 {
+            1.45
+        } else {
+            self.view.zoom
+        };
+        let pan = usable.center() - rect.min - node.center().to_vec2() * zoom;
+        Some(View { pan, zoom })
+    }
+
+    fn presentation_goto(&mut self, target: Id, push_history: bool) {
+        let current = self.presentation.focus;
+        if current == Some(target) || self.docs[self.active].diagram.node(target).is_none() {
+            return;
+        }
+        let target_view = self.presentation_focus_view(target);
+        if push_history {
+            if let Some(current) = current {
+                self.presentation.history.push(current);
+                if self.presentation.history.len() > 512 {
+                    self.presentation.history.remove(0);
+                }
+            }
+        }
+        self.presentation.focus = Some(target);
+        self.presentation.focus_pulse = 0.0;
+        self.presentation.nav_hover = None;
+        self.presentation.nav_press = None;
+        self.presentation.camera = target_view
+            .map(|view| {
+                let moved = (view.pan - self.view.pan).length() > 0.05
+                    || (view.zoom - self.view.zoom).abs() > 0.0001;
+                (moved, view)
+            })
+            .and_then(|(moved, view)| {
+                moved.then_some(CameraMove::new(self.view, view, CAMERA_SECONDS))
+            });
+    }
+
+    /// Follows one keyboard direction from the focused element. → advances,
+    /// ← goes back, and ↑/↓ only act when an adjacent path visually matches.
+    pub(crate) fn presentation_key(&mut self, key: NavDirection) {
+        if self.presentation.is_entering() {
+            return;
+        }
+        let Some(current) = self.presentation.focus else {
+            return;
+        };
+        let choices = nav_choices(&self.docs[self.active].diagram, current);
+        let candidates = candidate_flows(&choices, key);
+        if candidates.is_empty() {
+            if key == NavDirection::Left {
+                let mut previous = None;
+                while let Some(candidate) = self.presentation.history.pop() {
+                    if candidate != current
+                        && self.docs[self.active].diagram.node(candidate).is_some()
+                    {
+                        previous = Some(candidate);
+                        break;
+                    }
+                }
+                if let Some(previous) = previous {
+                    self.presentation_goto(previous, false);
+                }
+            }
+            return;
+        }
+        let flow_id = candidates[0];
+        let Some(target) = choices
+            .iter()
+            .find(|choice| choice.flow == flow_id)
+            .map(|choice| choice.other)
+        else {
+            return;
+        };
+        self.presentation_goto(target, true);
+    }
+
+    /// Activates an arrow clicked on the diagram, exact branch included.
+    pub(crate) fn presentation_activate_flow(&mut self, flow_id: Id) {
+        let Some(current) = self.presentation.focus else {
+            return;
+        };
+        let choices = nav_choices(&self.docs[self.active].diagram, current);
+        if let Some(choice) = choices.iter().find(|choice| choice.flow == flow_id) {
+            let target = choice.other;
+            self.presentation_goto(target, true);
+            self.presentation.nav_press = None;
+        }
     }
 
     fn presentation_chrome(&mut self, ctx: &Context) {
@@ -224,11 +862,20 @@ impl App {
         // Do not let a bar that is still mostly off-screen receive clicks.
         let top_interactive = top_open && top_reveal > 0.5;
         let bottom_interactive = bottom_open && bottom_reveal > 0.5;
+        let mut nav_previous = false;
+        let mut nav_next = false;
+        if bottom_reveal < 0.05 {
+            self.presentation_dock(ctx, window, &t, &mut nav_previous, &mut nav_next);
+        } else {
+            self.presentation.nav_dock = Rect::NOTHING;
+            self.presentation.nav_prev_button = Rect::NOTHING;
+            self.presentation.nav_next_button = Rect::NOTHING;
+        }
 
         if top_reveal > 0.001 {
             let name = self.docs[self.active].title();
             let y = window.top() - TOP_BAR_HEIGHT + TOP_BAR_HEIGHT * ease_out(top_reveal);
-            egui::Area::new(Id::new("presentation_top_bar"))
+            egui::Area::new(UiId::new("presentation_top_bar"))
                 .order(Order::Foreground)
                 .fixed_pos(pos2(window.left(), y))
                 .constrain(false)
@@ -287,7 +934,7 @@ impl App {
 
         if bottom_reveal > 0.001 {
             let y = window.bottom() - BOTTOM_BAR_HEIGHT * ease_out(bottom_reveal);
-            egui::Area::new(Id::new("presentation_bottom_bar"))
+            egui::Area::new(UiId::new("presentation_bottom_bar"))
                 .order(Order::Foreground)
                 .fixed_pos(pos2(window.left(), y))
                 .constrain(false)
@@ -381,7 +1028,7 @@ impl App {
             let text_color = with_alpha(t.text, fade);
             let accent_color = with_alpha(t.accent_text, fade);
             let key_fill = with_alpha(t.accent, fade * 0.18);
-            egui::Area::new(Id::new("presentation_hint"))
+            egui::Area::new(UiId::new("presentation_hint"))
                 .order(Order::Foreground)
                 .interactable(false)
                 .anchor(Align2::CENTER_TOP, [0.0, y])
@@ -422,6 +1069,7 @@ impl App {
                     });
                 });
         }
+        self.presentation_nav_tooltip(ctx, window, &t);
 
         let top_rect = if top_interactive {
             Rect::from_min_size(window.min, vec2(window.width(), TOP_BAR_HEIGHT))
@@ -446,17 +1094,324 @@ impl App {
             self.exit_presentation();
             return;
         }
+        if nav_previous {
+            self.presentation_key(NavDirection::Left);
+        }
+        if nav_next {
+            self.presentation_key(NavDirection::Right);
+        }
         if fit {
-            self.fit_presentation();
+            self.fit_presentation_animated();
         }
         if zoom_in {
+            self.stop_presentation_camera();
             self.zoom_by(1.2);
         }
         if zoom_out {
+            self.stop_presentation_camera();
             self.zoom_by(1.0 / 1.2);
         }
         if zoom_100 {
+            self.stop_presentation_camera();
             self.zoom_100();
         }
     }
+
+    /// Discreet always-available tour controls: previous/next arrows, the
+    /// focused element's name and the keys that match the available paths.
+    fn presentation_dock(
+        &mut self,
+        ctx: &Context,
+        window: Rect,
+        t: &Palette,
+        previous_clicked: &mut bool,
+        next_clicked: &mut bool,
+    ) {
+        let Some(focus) = self.presentation.focus else {
+            self.presentation.nav_dock = Rect::NOTHING;
+            self.presentation.nav_prev_button = Rect::NOTHING;
+            self.presentation.nav_next_button = Rect::NOTHING;
+            return;
+        };
+        let Some(node) = self.docs[self.active].diagram.node(focus) else {
+            return;
+        };
+        let name = display_name(node).to_string();
+        let choices = nav_choices(&self.docs[self.active].diagram, focus);
+        let outgoing: Vec<&NavChoice> = choices.iter().filter(|choice| choice.forward).collect();
+        let outgoing_count = outgoing.len();
+        let mut directions: Vec<NavDirection> =
+            outgoing.iter().map(|choice| choice.direction).collect();
+        directions.sort_by_key(|direction| forward_rank(*direction));
+        directions.dedup();
+        let can_go_back = !self.presentation.history.is_empty()
+            || choices
+                .iter()
+                .any(|choice| !choice.forward && choice.direction == NavDirection::Left);
+        let can_go_forward = outgoing_count > 0;
+        let subtitle = if outgoing_count == 0 {
+            if can_go_back {
+                "Fim do fluxo · use ← para voltar".to_string()
+            } else {
+                "Este elemento não tem caminhos de saída".to_string()
+            }
+        } else if outgoing_count == 1 {
+            "Use a tecla da direita ou clique na seta para avançar".to_string()
+        } else {
+            let keys = directions
+                .iter()
+                .map(|direction| direction.label_pt())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("Caminhos: {keys} · clique numa seta ou use essas teclas")
+        };
+        let center_width = 390.0_f32.min((window.width() - 170.0).max(80.0));
+        let mut previous_rect = Rect::NOTHING;
+        let mut next_rect = Rect::NOTHING;
+        let area_response = egui::Area::new(UiId::new("presentation_nav_dock"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+            .interactable(true)
+            .show(ctx, |ui| {
+                Frame {
+                    fill: with_alpha(t.overlay_bg, 0.96),
+                    stroke: Stroke::new(1.0_f32, t.border),
+                    corner_radius: CornerRadius::same(16),
+                    inner_margin: Margin::symmetric(10, 8),
+                    ..Default::default()
+                }
+                .show(ui, |ui| {
+                    ui.set_width(42.0 * 2.0 + 6.0 + center_width + 2.0);
+                    ui.horizontal(|ui| {
+                        let previous = nav_arrow_button(ui, can_go_back, NavDirection::Left, t)
+                            .on_hover_text("Elemento anterior (seta para a esquerda)")
+                            .on_disabled_hover_text("Não há um elemento anterior por aqui");
+                        if previous.clicked() {
+                            *previous_clicked = true;
+                        }
+                        previous_rect = previous.rect;
+                        ui.add_space(3.0);
+                        ui.allocate_ui_with_layout(
+                            vec2(center_width, 40.0),
+                            Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(center_width);
+                                ui.label(
+                                    RichText::new("NAVEGAÇÃO GUIADA")
+                                        .size(9.5)
+                                        .color(t.accent_text)
+                                        .strong(),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&name).size(13.0).color(t.text).strong(),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&name);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&subtitle).size(10.5).color(t.faint),
+                                    )
+                                    .truncate(),
+                                );
+                            },
+                        );
+                        ui.add_space(3.0);
+                        let next = nav_arrow_button(ui, can_go_forward, NavDirection::Right, t)
+                            .on_hover_text("Próximo elemento (seta para a direita)")
+                            .on_disabled_hover_text("Fim do fluxo: não há saídas");
+                        if next.clicked() {
+                            *next_clicked = true;
+                        }
+                        next_rect = next.rect;
+                    });
+                });
+            });
+        self.presentation.nav_dock = area_response.response.rect;
+        self.presentation.nav_prev_button = previous_rect;
+        self.presentation.nav_next_button = next_rect;
+    }
+
+    fn presentation_nav_tooltip(&self, ctx: &Context, window: Rect, t: &Palette) {
+        let (Some(flow_id), Some(pointer)) = (
+            self.presentation.nav_hover,
+            ctx.input(|i| i.pointer.latest_pos()),
+        ) else {
+            return;
+        };
+        let Some(focus) = self.presentation.focus else {
+            return;
+        };
+        let diagram = &self.docs[self.active].diagram;
+        let Some(choice) = nav_choices(diagram, focus)
+            .into_iter()
+            .find(|choice| choice.flow == flow_id)
+        else {
+            return;
+        };
+        let Some(other) = diagram.node(choice.other) else {
+            return;
+        };
+        let verb = if choice.forward {
+            "Ir para"
+        } else {
+            "Voltar para"
+        };
+        let text = format!(
+            "{verb} «{}»  ·  seta para {}",
+            display_name(other),
+            choice.direction.label_pt()
+        );
+        let pos = pos2(
+            (pointer.x + 16.0).min((window.right() - 280.0).max(window.left() + 8.0)),
+            (pointer.y + 18.0).min((window.bottom() - 54.0).max(window.top() + 8.0)),
+        );
+        egui::Area::new(UiId::new("presentation_nav_tooltip"))
+            .order(Order::Tooltip)
+            .fixed_pos(pos)
+            .constrain(false)
+            .interactable(false)
+            .show(ctx, |ui| {
+                Frame {
+                    fill: t.overlay_bg,
+                    stroke: Stroke::new(1.0_f32, t.accent_stroke),
+                    corner_radius: CornerRadius::same(8),
+                    inner_margin: Margin::symmetric(10, 6),
+                    ..Default::default()
+                }
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(text).size(11.5).color(t.text)).wrap());
+                });
+            });
+    }
+}
+
+/// A square arrow button drawn with primitives: the bundled fonts do not
+/// contain arrow glyphs, so the icon must not depend on text rendering.
+fn nav_arrow_button(
+    ui: &mut Ui,
+    enabled: bool,
+    direction: NavDirection,
+    t: &Palette,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(42.0, 40.0), sense);
+    let hot = enabled && response.hovered();
+    let fill = if hot { t.accent } else { t.panel_2 };
+    let border = if hot { t.accent_stroke } else { t.border };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(10),
+        fill,
+        Stroke::new(1.0_f32, border),
+        StrokeKind::Inside,
+    );
+    let color = if !enabled {
+        with_alpha(t.faint, 0.45)
+    } else if hot {
+        t.on_accent
+    } else {
+        t.text
+    };
+    let dir = match direction {
+        NavDirection::Left => vec2(-1.0, 0.0),
+        NavDirection::Right => vec2(1.0, 0.0),
+        NavDirection::Up => vec2(0.0, -1.0),
+        NavDirection::Down => vec2(0.0, 1.0),
+    };
+    let tip = rect.center() + dir * 8.0;
+    let tail = rect.center() - dir * 8.0;
+    let perp = vec2(-dir.y, dir.x);
+    let stroke = Stroke::new(2.2_f32, color);
+    ui.painter().line_segment([tail, tip], stroke);
+    ui.painter()
+        .line_segment([tip, tip - dir * 6.0 + perp * 5.0], stroke);
+    ui.painter()
+        .line_segment([tip, tip - dir * 6.0 - perp * 5.0], stroke);
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// Paints the guided layer over the read-only canvas: the focused element's
+/// expanding halo and every adjacent arrow, with the hovered arrow emphasised.
+pub(crate) fn draw_canvas_guide(app: &App, ui: &Ui, painter: &Painter, rect: Rect) {
+    let Some(focus) = app.presentation.focus else {
+        return;
+    };
+    let diagram = &app.docs[app.active].diagram;
+    let view = app.view;
+    let t = palette(ui.ctx());
+    let choices = nav_choices(diagram, focus);
+    let pulse = ease_out((app.presentation.focus_pulse / FOCUS_PULSE_SECONDS).clamp(0.0, 1.0));
+    for choice in &choices {
+        let screen: Vec<Pos2> = choice
+            .points
+            .iter()
+            .map(|point| view.to_screen(rect, *point))
+            .collect();
+        if screen.len() < 2 {
+            continue;
+        }
+        let hot = app.presentation.nav_hover == Some(choice.flow);
+        let color = if hot { t.accent_stroke } else { t.accent_text };
+        let width = if hot { 4.8_f32 } else { 2.8_f32 };
+        let halo = if hot { 64 } else { 34 };
+        painter.add(Shape::line(
+            screen.clone(),
+            Stroke::new(width * 2.5, with_alpha(t.accent, halo as f32 / 255.0)),
+        ));
+        painter.add(Shape::line(
+            screen.clone(),
+            Stroke::new(width, with_alpha(color, if hot { 1.0 } else { 0.9 })),
+        ));
+        canvas::arrow_head(painter, &screen, color, view.zoom);
+        if hot {
+            if let Some(end) = screen.last() {
+                painter.circle_filled(*end, 13.0, with_alpha(t.accent, 0.35));
+                painter.circle_stroke(
+                    *end,
+                    15.0,
+                    Stroke::new(2.0_f32, with_alpha(t.accent_text, 0.95)),
+                );
+            }
+        }
+    }
+    let Some(node) = diagram.node(focus) else {
+        return;
+    };
+    let sr = canvas::screen_rect(view, rect, node.rect());
+    // Events and gateways draw their name below the symbol; include it so the
+    // focus outline never cuts through the label.
+    let label_extra = if node.kind.is_event() || node.kind.is_gateway() {
+        30.0 * view.zoom
+    } else {
+        0.0
+    };
+    let focus_bounds = Rect::from_min_max(sr.min, pos2(sr.max.x, sr.max.y + label_extra));
+    let spread = 4.0 + (1.0 - pulse) * 9.0;
+    let ring = Rect::from_center_size(
+        focus_bounds.center(),
+        focus_bounds.size() + vec2(spread * 2.0, spread * 2.0),
+    );
+    painter.rect_stroke(
+        ring.expand(2.0),
+        CornerRadius::same(12),
+        Stroke::new(4.0_f32, with_alpha(t.accent, 0.07 + 0.07 * pulse)),
+        StrokeKind::Outside,
+    );
+    rrect_stroke(
+        painter,
+        ring,
+        11.0,
+        Color32::TRANSPARENT,
+        Stroke::new(2.1_f32, with_alpha(t.accent_stroke, 0.8 + 0.2 * pulse)),
+    );
 }

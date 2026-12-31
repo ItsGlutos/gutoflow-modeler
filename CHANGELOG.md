@@ -6,6 +6,20 @@ segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Navegação guiada no modo apresentação:** o modo agora começa no evento inicial e
+  destaca o elemento atual. As setas ligadas a ele ficam realçadas e podem ser clicadas
+  para escolher o caminho exato; no teclado, **→** avança, **←** retrocede e **↑/↓**
+  funcionam apenas quando o fluxo tem um caminho visual naquela direção. A câmera desliza
+  até o próximo elemento e uma barra discreta no rodapé mostra o elemento foco, os botões
+  de anterior/próximo e as direções disponíveis. As setas são desenhadas pelo próprio
+  aplicativo, sem depender de glifos de fonte.
+- **Entrada em gaveta no modo apresentação:** ao iniciar a apresentação, os menus, as
+  barras, a paleta e o inspetor saem suavemente pelas bordas da janela, escalonados e
+  com desaceleração. A câmera acompanha a transição até o diagrama ajustado à tela, e
+  cliques nos painéis em movimento são bloqueados.
+
 ### Corrigido
 
 - **Documentação:** removida a rotulagem incorreta do projeto como "recurso educacional

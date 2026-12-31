@@ -943,6 +943,8 @@ impl App {
                                 ("Setas do teclado", "Mover a seleção (com Shift, mais rápido)"),
                                 ("Ctrl+Shift+L", "Alternar entre os temas claro e escuro"),
                                 ("F5", "Entrar ou sair do modo apresentação"),
+                                ("Seta esquerda / direita", "No modo apresentação: voltar / avançar pelo fluxo"),
+                                ("Seta cima / baixo", "No modo apresentação: seguir um caminho que sobe ou desce"),
                                 ("Esc", "Cancelar a ferramenta atual; no modo apresentação, sair"),
                             ] {
                                 ui.label(RichText::new(k).size(12.0).color(t.accent_text).strong());
@@ -953,7 +955,7 @@ impl App {
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new(
-                            "Modo apresentação (F5): só o diagrama na tela, sem menus nem edição. Encoste o ponteiro na borda de cima ou de baixo para mostrar os controles de saída, zoom e ajuste; arrastar move a tela e Ctrl+roda dá zoom. Pressione ESC para voltar ao editor.",
+                            "Modo apresentação (F5): o diagrama começa no primeiro elemento e as setas ligadas a ele ficam realçadas. Use a seta direita para avançar, a esquerda para voltar e as setas cima ou baixo nos caminhos que sobem ou descem; também dá para clicar numa seta do diagrama ou nos botões da barra de navegação. Os painéis saem pelas bordas ao entrar. Encoste o ponteiro na borda de cima ou de baixo para mostrar os controles de saída, zoom e ajuste; arrastar move a tela e Ctrl+roda dá zoom. Pressione ESC para voltar ao editor.",
                         )
                         .size(12.0)
                         .color(t.muted),

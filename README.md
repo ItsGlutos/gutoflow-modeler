@@ -68,14 +68,21 @@ documentação é livre sob CC BY 4.0. O repositório público fica em
   continuam como estavam.
 - **Modo apresentação (F5):** o botão **Apresentar**, o menu **Exibir → Modo
   apresentação** ou **F5** esconde menus, painéis e barras de edição e mostra só o
-  diagrama, ajustado à tela. Nada no quadro é editável: arrastar move a tela, a roda rola
-  e **Ctrl+roda** (ou **Ctrl+=/−** e **Ctrl+0**) controla o zoom. As barras de controle
-  ficam recolhidas fora da janela e deslizam para dentro quando o ponteiro encosta nos
-  8 px da borda correspondente: a de cima traz o título e **Sair da apresentação · ESC**;
-  a de baixo traz o zoom e **Ajustar à tela**. O aviso **"Modo apresentação · Pressione
-  ESC para sair"** aparece por 6 segundos sempre que o modo é iniciado; **ESC** (ou **F5**)
-  volta ao editor. Se houver alterações não salvas, fechar a janela durante a apresentação
-  pergunta antes, como no editor.
+  diagrama, ajustado à tela. Ao iniciar, os painéis e as barras do editor saem pelas
+  bordas como gavetas e o elemento inicial fica destacado. O modo funciona como uma
+  apresentação guiada: as setas ligadas ao elemento atual ficam realçadas e podem ser
+  clicadas para seguir aquele caminho exato; no teclado, **→** avança (preferindo a saída
+  à direita), **←** volta (preferindo a entrada à esquerda) e **↑/↓** só funcionam quando
+  existe um caminho visual nessa direção. A câmera desliza suavemente até o elemento
+  seguinte. Uma barra discreta no rodapé traz os botões de anterior e próximo, o nome do
+  elemento foco e as direções disponíveis. Nada no quadro é editável: arrastar move a
+  tela, a roda rola e **Ctrl+roda** (ou **Ctrl+=/−** e **Ctrl+0**) controla o zoom. As
+  barras de controle ficam recolhidas fora da janela e deslizam para dentro quando o
+  ponteiro encosta nos 8 px da borda correspondente: a de cima traz o título e **Sair da
+  apresentação · ESC**; a de baixo traz o zoom e **Ajustar à tela**. O aviso **"Modo
+  apresentação · Pressione ESC para sair"** aparece por 6 segundos sempre que o modo é
+  iniciado; **ESC** (ou **F5**) volta ao editor. Se houver alterações não salvas, fechar a
+  janela durante a apresentação pergunta antes, como no editor.
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
 - **Instalador e atualizações:** o instalador do Windows associa arquivos `.bpm`, cria
   atalhos e traz desinstalador. Dentro do programa, **Ajuda → Verificar atualizações**
@@ -287,8 +294,10 @@ corrigido em cada ponto e o que continua pendente estão em
 6. Salve com **Ctrl+S** em `.bpm` (ou use **Exportar** para gerar `.gflow`, BPMN, SVG,
    PNG, JPG, PDF ou CSV).
 7. Para exibir o diagrama sem menus, clique em **Apresentar** (ou pressione **F5**).
-   Encoste o ponteiro na borda de cima para ver o botão de sair e na borda de baixo para
-   zoom e ajuste à tela; **ESC** volta ao editor.
+   Use **→** para avançar, **←** para voltar e **↑/↓** nos caminhos que sobem ou descem;
+   também é possível clicar nas setas realçadas do diagrama ou nos botões da barra de
+   navegação. Encoste o ponteiro na borda de cima para ver o botão de sair e na borda de
+   baixo para zoom e ajuste à tela; **ESC** volta ao editor.
 
 A lista completa de atalhos está no menu **Ajuda → Atalhos e dicas**.
 
@@ -300,7 +309,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test --locked            # roda os 74 testes automáticos
+cargo test --locked            # roda os 78 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --locked --all-targets -- -D warnings
@@ -311,7 +320,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 74 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 78 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
