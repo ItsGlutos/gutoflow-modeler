@@ -44,8 +44,7 @@ if (-not (Test-Path $exe)) {
 }
 $icon = Join-Path $root "installer\gutoflow.ico"
 if (-not (Test-Path $icon)) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "scripts\make-icon.ps1")
-    if ($LASTEXITCODE -ne 0) { throw "Não foi possível gerar installer\gutoflow.ico." }
+    throw "Ícone oficial não encontrado em $icon. Restaure installer\gutoflow.ico antes de gerar o instalador."
 }
 
 if (-not $IsccPath) {

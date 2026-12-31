@@ -97,9 +97,9 @@ documentação é livre sob CC BY 4.0. O repositório público fica em
 
 Requisitos: Windows 10 ou 11, 64 bits.
 
-**Baixar direto da release (versão 0.5.0):**
-[GutoFlow-Modeler-Setup-0.5.0.exe](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.5.0/GutoFlow-Modeler-Setup-0.5.0.exe)
-· [SHA256SUMS.txt](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.5.0/SHA256SUMS.txt)
+**Baixar direto da release (versão 0.6.0):**
+[GutoFlow-Modeler-Setup-0.6.0.exe](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.0/GutoFlow-Modeler-Setup-0.6.0.exe)
+· [SHA256SUMS.txt](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.0/SHA256SUMS.txt)
 
 1. Baixe o instalador acima e o `SHA256SUMS.txt`; para outras versões, veja a página de
    [Releases](https://github.com/ItsGlutos/gutoflow-modeler/releases).
@@ -118,7 +118,7 @@ Windows SmartScreen pode dizer “O Windows protegeu o computador”; clique em 
 informações → Executar assim mesmo**. Para conferir o arquivo antes de abrir:
 
 ```powershell
-Get-FileHash .\GutoFlow-Modeler-Setup-0.5.0.exe -Algorithm SHA256
+Get-FileHash .\GutoFlow-Modeler-Setup-0.6.0.exe -Algorithm SHA256
 # compare com o hash em SHA256SUMS.txt
 ```
 
@@ -166,8 +166,8 @@ GitHub Releases, feche a seção “Não lançado” do `CHANGELOG.md`, suba a v
 `Cargo.toml`, faça commit na `main` e envie uma tag:
 
 ```powershell
-git tag -a v0.5.0 -m "GutoFlow Modeler 0.5.0"
-git push origin v0.5.0
+git tag -a v0.6.0 -m "GutoFlow Modeler 0.6.0"
+git push origin v0.6.0
 ```
 
 O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda formatação,
@@ -243,10 +243,10 @@ salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 
 ## Segurança
 
-O GutoFlow trata todo documento aberto como não confiável. A versão **0.5.0** é o
-primeiro instalador a incluir as correções e mitigações da auditoria de 23/12/2026; a
-0.4.0 foi publicada antes da revisão e não contém essas proteções. As principais
-proteções são:
+O GutoFlow trata todo documento aberto como não confiável. As correções e mitigações da
+auditoria de 23/12/2026 chegaram ao instalador pela primeira vez na **0.5.0** e seguem
+incluídas na **0.6.0**; a 0.4.0 foi publicada antes da revisão e não contém essas
+proteções. As principais proteções são:
 
 - **Limites de importação:** projeto/autosave até 64 MiB, BPMN/XML até 16 MiB, config
   até 1 MiB, pacote de autosave com até 256 abas, até 2.000 elementos, 3.000 conexões,
@@ -312,7 +312,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test --locked            # roda os 80 testes automáticos
+cargo test --locked            # roda os 82 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --locked --all-targets -- -D warnings
@@ -323,7 +323,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 80 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 82 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
@@ -373,19 +373,22 @@ gutoflow-modeler/
 │  ├─ presentation.png         captura oficial do modo apresentação
 │  ├─ SECURITY-AUDIT.md        achados, correções e riscos residuais da auditoria
 │  └─ ROADMAP.md               roteiro de melhorias
+├─ assets/
+│  ├─ gutoflow-escuro.png      ícone oficial do tema escuro (embutido no app)
+│  └─ gutoflow-claro.png       ícone oficial do tema claro (embutido no app)
 ├─ installer/
 │  ├─ GutoFlowModeler.iss      projeto do instalador (Inno Setup 6)
-│  ├─ gutoflow.ico             ícone procedural usado nos atalhos
+│  ├─ gutoflow.ico             ícone oficial usado no instalador e nos atalhos
 │  └─ before-install.txt       aviso mostrado antes de instalar
 ├─ .github/workflows/release.yml  testes, instalador e publicação em tags v*
 ├─ scripts/
 │  ├─ check.ps1                verificação completa em um comando
 │  ├─ build-installer.ps1      gera dist\installer\*.exe e SHA256SUMS.txt
 │  ├─ release-notes.ps1        notas do release a partir do CHANGELOG.md
-│  ├─ make-icon.ps1            refaz installer\gutoflow.ico se o logotipo mudar
 │  └─ third-party.ps1          refaz o THIRD_PARTY_NOTICES.md a partir do Cargo.lock
 └─ src/
-   ├─ main.rs                  janela, ícone, argumentos de linha de comando
+   ├─ main.rs                  janela, ícone inicial, argumentos de linha de comando
+   ├─ icon.rs                  ícones oficiais claro/escuro (PNG embutido e ícone da janela)
    ├─ app.rs                   estado do app: abas, edição, salvar/exportar, atalhos, autosave
    ├─ model.rs                 modelo do diagrama: nós, fluxos, raias, validação, exemplo
    ├─ io.rs                    projetos .bpm/.gflow/.fluxo, BPMN 2.0, SVG, PNG, JPG, PDF, CSV, config, autosave
@@ -433,8 +436,10 @@ direito a usá-los para sugerir que uma versão modificada é oficial ou foi end
 autor.
 
 **Origem do conteúdo:** o programa foi escrito do zero a partir do pedido da pessoa, sem
-abrir, copiar ou descompilar o Bizagi Modeler (clean room). Os ícones são desenhados por
-código (`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e as
+abrir, copiar ou descompilar o Bizagi Modeler (clean room). O ícone oficial do aplicativo,
+fornecido pelo próprio projeto, fica em `assets/` (tema claro e escuro) e em
+`installer/gutoflow.ico`; os ícones dos elementos BPMN são desenhados por código
+(`canvas.rs`, `panels.rs`), o diagrama de exemplo e os textos são originais e as
 capturas em `docs/screenshot.png`, `docs/screenshot-light.png` e `docs/presentation.png`
 são do próprio GutoFlow Modeler. As únicas obras de terceiros são as bibliotecas e fontes
 listadas em `THIRD_PARTY_NOTICES.md`. Ao adicionar um arquivo novo (imagem, som, fonte,
@@ -445,12 +450,13 @@ exigir comprovação formal, um responsável jurídico pode conferir os arquivos
 
 ## Versão
 
-A versão declarada no `Cargo.toml` é **0.5.0**. Ela reúne a identidade GutoFlow Modeler,
+A versão declarada no `Cargo.toml` é **0.6.0**. Ela reúne a identidade GutoFlow Modeler,
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
-2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro, a Precisão, o modo apresentação,
+2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro com os ícones oficiais, a
+Precisão, o modo apresentação com navegação guiada, câmera animada e entrada em gaveta,
 o autosave de todas as abas sujas, o histórico de versões, a importação de arquivos do
 Bizagi Modeler, a criação encadeada arrastando o novo tipo e as setas em tempo real
 durante o arraste, o instalador do Windows e a atualização pelo GitHub Releases. A versão
-0.5.0 inclui as correções de segurança da auditoria de 23/12/2026 e está publicada em
-<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.5.0>. O histórico completo
+0.6.0 mantém as correções de segurança da auditoria de 23/12/2026 e está publicada em
+<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.0>. O histórico completo
 está no [CHANGELOG.md](CHANGELOG.md).

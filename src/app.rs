@@ -2,6 +2,7 @@
 //! Application state, document management, saving and global shortcuts.
 
 use crate::canvas::{self, DragState, QuickAddState, RenameState, Tool, View, SNAP};
+use crate::icon;
 use crate::io;
 use crate::model::*;
 use crate::routing;
@@ -231,6 +232,7 @@ pub struct App {
     pub recent: Vec<PathBuf>,
     pub theme: Theme,
     pub theme_toggle_rect: egui::Rect,
+    pub icons: icon::IconTextures,
     pub recovery: Option<Recovery>,
     pub canvas_rect: egui::Rect,
     pub frame_ms: f32,
@@ -329,6 +331,7 @@ impl App {
                 .collect(),
             theme: cfg.theme,
             theme_toggle_rect: egui::Rect::NOTHING,
+            icons: icon::load_textures(ctx),
             recovery: None,
             canvas_rect: egui::Rect::NOTHING,
             frame_ms: 16.0,
@@ -440,6 +443,9 @@ impl App {
     pub fn toggle_theme(&mut self, ctx: &Context) {
         self.theme = self.theme.toggled();
         apply_style(ctx, self.theme);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(
+            icon::window_icon(self.theme),
+        ))));
         self.persist_config();
         ctx.request_repaint();
     }

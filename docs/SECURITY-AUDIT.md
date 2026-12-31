@@ -6,6 +6,12 @@ primeiro instalador a incluir essas correções; a 0.4.0 já estava publicada an
 auditoria e não contém as proteções de F-01 a F-15. A política geral e as medidas vigentes
 estão em [`../SECURITY.md`](../SECURITY.md).
 
+Nota da versão **0.6.0** (31/12/2026): a auditoria e seu escopo continuam os mesmos. A
+0.6.0 acrescenta apenas interface — ícones oficiais embutidos em tempo de compilação por
+`include_bytes!` e navegação guiada no modo apresentação — sem novas dependências,
+entradas de rede ou leitura de arquivos. A suíte passa a 82 testes; o instalador continua
+sem assinatura digital (risco residual F-10).
+
 ## Escopo e método
 
 - **Dois papéis:** o agente principal (especialista em segurança) fez a varredura inicial,
@@ -414,9 +420,9 @@ desenvolvimento; não foi removido para não quebrar a skill REA instalada no pr
 - **Instalador:** Inno Setup em modo por usuário, sem elevação/serviço/tarefa agendada;
   associação `.bpm` com `"%1"` entre aspas; desinstalação só remove `.bpm` se ainda for
   o ProgID do GutoFlow; `.iss` em ASCII e `before-install.txt` em UTF-8 com BOM.
-- **Scripts PowerShell locais:** `build-installer.ps1` valida versão `X.Y.Z`,
-  `release-notes.ps1` escapa a versão na regex, `check.ps1` usa caminhos fixos,
-  `third-party.ps1` e `make-icon.ps1` só leem metadados/arquivos locais.
+- **Scripts PowerShell locais:** `build-installer.ps1` valida versão `X.Y.Z` e a presença
+  do ícone oficial, `release-notes.ps1` escapa a versão na regex, `check.ps1` usa caminhos
+  fixos e `third-party.ps1` só lê metadados/arquivos locais.
 - **Segredos:** nenhuma chave, token, senha ou endpoint secreto encontrado no código, nos
   scripts ou no histórico pesquisado; `.gitignore` cobre `target/`, `dist/`, `shots/` e
   `*.tmp`.

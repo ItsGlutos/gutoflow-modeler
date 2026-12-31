@@ -4,10 +4,19 @@ Todas as mudanças visíveis para quem usa o GutoFlow Modeler ficam registradas 
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e a versão
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [0.6.0] — 31/12/2026
 
 ### Adicionado
 
+- **Ícone oficial por tema:** a barra superior e o ícone da janela/taskbar passam a usar
+  a arte oficial do GutoFlow. O tema claro mostra o ícone de fundo amarelo com símbolo
+  escuro e o tema escuro mostra o de fundo escuro com símbolo amarelo (contraste de
+  ~7,9:1 nos dois). A janela já abre com o ícone do tema salvo e o botão de tema ou
+  Ctrl+Shift+L atualiza o logotipo e o ícone da janela na hora.
+- **Instalador:** `installer\gutoflow.ico` passa a ser o `.ico` oficial escuro, usado no
+  Setup, nos atalhos, na associação `.bpm` e no desinstalador; o antigo gerador procedural
+  `scripts\make-icon.ps1` foi removido e `build-installer.ps1` falha claramente se o
+  arquivo oficial faltar.
 - **Navegação guiada no modo apresentação:** o modo agora começa no evento inicial e
   destaca o elemento atual. As setas ligadas a ele ficam realçadas e podem ser clicadas
   para escolher o caminho exato; no teclado, **→** avança, **←** retrocede e **↑/↓**

@@ -3,22 +3,23 @@
 Guia curto para o próximo agente decidir o que fazer depois. As prioridades devem ser
 confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12).
 
-## Estado atual (30/12/2026)
+## Estado atual (31/12/2026)
 
 - **Edição:** 12 tipos de elementos BPMN, raias, abas com desfazer/refazer, criação
   encadeada a partir de um elemento arrastando o novo tipo até o ponto desejado,
   conexões com trajetos ajustáveis, Precisão recalculando setas em tempo real durante o
   arraste, alinhamento magnético, exclusão arrastando para a paleta e modo turbo.
 - **Visualização:** temas claro e escuro, com preenchimento chapado por categoria no tema
-  claro, além do modo apresentação somente leitura com navegação guiada pelas setas do
-  fluxo e pelo teclado, câmera animada, barras que aparecem nas bordas e entrada em
-  gaveta dos painéis do editor.
+  claro e ícones oficiais por tema na barra superior, na janela e na taskbar, além do
+  modo apresentação somente leitura com navegação guiada pelas setas do fluxo e pelo
+  teclado, câmera animada, barras que aparecem nas bordas e entrada em gaveta dos painéis
+  do editor.
 - **Arquivos:** projeto nativo `.bpm` (JSON legível), leitura de `.gflow` e `.fluxo`
   antigos, importação de `.bpm` do Bizagi Modeler (XPDL 2.2 em ZIP, com raias largas),
   exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,
   autosave de todas as abas sujas (com fallback para autosaves antigos) e histórico de
   versões.
-- **Instalação e atualização:** versão 0.5.0, instalador Inno Setup por usuário
+- **Instalação e atualização:** versão 0.6.0, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
   Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
   download HTTPS sem downgrade, URL final oficial, instalador exato da versão, checksum
@@ -34,23 +35,23 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   de release com privilégio mínimo. A 0.4.0 foi publicada antes da auditoria e não contém
   essas correções. Risco residual: assinatura digital do instalador e da atualização
   (F-10), adiada para um próximo momento.
-- **Qualidade:** 74 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+- **Qualidade:** 82 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
-- **Publicação:** a versão 0.5.0 está publicada no GitHub Releases (tag `v0.5.0`) com o
-  instalador, o `SHA256SUMS.txt` e as notas; o workflow de release segue validado para as
-  próximas tags `vX.Y.Z`.
+- **Publicação:** a versão 0.6.0 está publicada no GitHub Releases (tag `v0.6.0`) com o
+  instalador, o `SHA256SUMS.txt` e as notas; a 0.5.0 continua no histórico. O workflow de
+  release segue validado para as próximas tags `vX.Y.Z`.
 
 ## Primeiro: lançar e ouvir quem usa
 
 1. Conferir a release publicada em
-   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.5.0> (instalador,
+   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.0> (instalador,
    `SHA256SUMS.txt` e notas) e pedir para a pessoa instalar pelo
-   `GutoFlow-Modeler-Setup-0.5.0.exe` em um perfil
+   `GutoFlow-Modeler-Setup-0.6.0.exe` em um perfil
    limpo, abrir um `.bpm` por duplo clique, desinstalar e reinstalar. Confirmar que o
    aviso do SmartScreen (instalador sem assinatura) ficou claro.
-2. Preparar uma versão de teste (por exemplo, 0.5.1) e confirmar de ponta a ponta:
+2. Preparar uma versão de teste (por exemplo, 0.6.1) e confirmar de ponta a ponta:
    aviso diário, janela de atualização, download, checksum, salvar abas sujas,
    fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir no GitHub”,
    “Depois”, desligar a verificação automática e ficar sem internet.
@@ -70,8 +71,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
 - **Fuzzing e auditoria de dependências:** adicionar `cargo audit`/OSV em CI com rede e
   fuzz targets locais para JSON, XML BPMN e ZIP/XPDL; testar o atualizador com servidor
   HTTPS local isolado (incluindo redirecionamentos e `verify_final_url`).
-- **Embutir o ícone no `.exe`:** hoje os atalhos e a associação usam
-  `installer\gutoflow.ico`; o executável em si continua sem recurso de ícone.
+- **Embutir o ícone no `.exe`:** a janela/taskbar já usa a arte oficial por tema em tempo
+  de execução e os atalhos e a associação usam `installer\gutoflow.ico`; o executável em si
+  continua sem recurso de ícone embutido.
 - **Mais associações:** oferecer `.gflow`, `.fluxo` e `.bpmn` como tarefas opcionais do
   instalador (hoje só `.bpm`, para não roubar extensões genéricas).
 - **Canal de pré-lançamento:** permitir `releases` em modo beta, com escolha explícita

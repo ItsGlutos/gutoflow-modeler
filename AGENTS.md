@@ -16,7 +16,7 @@ JPG / PDF / CSV, autosave,
 recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
 somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 
-- Versão atual: **0.5.0** (`Cargo.toml`).
+- Versão atual: **0.6.0** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
@@ -73,7 +73,8 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
    BSD, ISC, Zlib; OFL/UFL para fontes) e registre a origem. Depois de mudar
    `Cargo.toml`/`Cargo.lock`, rode `scripts\third-party.ps1` e versione o
    `THIRD_PARTY_NOTICES.md` atualizado. Nunca copie imagem, ícone, texto ou código de
-   terceiros (muito menos do Bizagi) sem licença e registro; os ícones atuais são
+   terceiros (muito menos do Bizagi) sem licença e registro; o ícone oficial do GutoFlow
+   fica em `assets/` e `installer/gutoflow.ico`, e os ícones dos elementos BPMN são
    desenhados por código. **REA** neste repositório é apenas a sigla da skill/MCP
    `reverse-engineer-anything` (seção 8); não descreva o GutoFlow Modeler como
    "recurso educacional aberto" nem use REA como selo do projeto.
@@ -83,7 +84,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 80 testes automáticos
+cargo test                             # 82 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -93,7 +94,7 @@ cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots  # só fmt, Clippy, testes e build (CI sem OpenGL 2.0)
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
-powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.5.0  # notas a partir do CHANGELOG
+powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.6.0  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
@@ -123,7 +124,8 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 
 | Arquivo | Responsabilidade | Pontos de entrada importantes |
 | --- | --- | --- |
-| `main.rs` | Janela, ícone procedural, argumentos | `APP_NAME`, `parse_arg`, `positional_file` (caminho do `.bpm` vindo do duplo clique), `app_icon`, `main` (`--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
+| `main.rs` | Janela, argumentos | `APP_NAME`, `parse_arg`, `positional_file` (caminho do `.bpm` vindo do duplo clique), `main` (abre com `icon::window_icon` do tema salvo; `--screenshot`, `--screenshot-presentation`, `--export-png`, `--export-jpg`, `--export-pdf`) |
+| `icon.rs` | Ícones oficiais por tema | `DARK_PNG`, `LIGHT_PNG`, `png_for`, `window_icon`, `IconTextures`, `load_textures` |
 | `app.rs` | Estado global, abas, edição, salvar/exportar, atalhos, autosave, captura, atualização | `App`, `Doc`, `App::frame(ctx)`, `App.updater`, `allow_update_checks`, `save_active`, `save_copy`, `write_project`, `export`, `autosave_tick`, `recover_pending`, `handle_screenshot`, `screenshot_tick`, `handle_shortcuts`, `handle_update_action`, `install_update` |
 | `model.rs` | Modelo e regras do diagrama | `Id`, `NodeKind` (12 tipos), `Node`, `Flow`, `Lane`, `Diagram` (`lane_width` opcional e `lane_width()`), `Diagram::validate`, `Issue`, `sample()` |
 | `routing.rs` | Geometria das conexões e da régua | `RoutePlan`, `auto_route_plan`, `expand_route`, `move_segment`, `precision_route`, `reroute_for_precision`, `find_overlaps`, `magnetic_alignment`, `best_aligned_placement`, `successor_kinds` |
@@ -314,7 +316,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   egui e o tema ativo no contexto; toda a paleta está em `PALETTE_DARK`/`PALETTE_LIGHT` no
   topo de `ui.rs`. O botão da barra superior e **Ctrl+Shift+L** chamam `App::toggle_theme`,
   que salva `theme` em `config.json` sem tocar no diagrama. `config.json` antigo sem esse
-  campo abre no escuro. A exportação PNG/JPG continua sempre limpa e clara
+  campo abre no escuro. O logotipo da barra superior e o ícone da janela/taskbar usam o
+  PNG oficial do tema (`assets/gutoflow-claro.png` e `assets/gutoflow-escuro.png`):
+  `toggle_theme` também envia `ViewportCommand::Icon` com o ícone do novo tema e a janela
+  já abre com o ícone do tema salvo. A exportação PNG/JPG continua sempre limpa e clara
   (`light_export`), independentemente do tema da interface; não use `light_export` para
   decidir cores temáticas nem esconda alças/portas no tema claro interativo.
   No tema claro, `draw_node` (em `canvas.rs`) aplica um preenchimento chapado a eventos,
@@ -324,7 +329,8 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   painéis e o tema escuro ficam como estão; `light_node_tint_applies` impede que o efeito
   sobrescreva um preenchimento escolhido pela pessoa. O teste de contraste garante pelo
   menos 7:1 para o texto em todos os tipos de nó do tema claro.
-- **Barra superior:** logotipo desenhado (`draw_logo` em `panels.rs`) + "GutoFlow" +
+- **Barra superior:** logotipo oficial do tema (`draw_logo` em `panels.rs` recebe a
+  textura de `App.icons`) + "GutoFlow" +
   "MODELADOR BPMN"; abas com indicador de alterações não salvas e botão fechar; `+` para
   novo diagrama; Desfazer/Refazer; Exportar; Salvar como; **Tema claro/Tema escuro**; Salvar.
 - **Ferramentas:** **Apresentar** (F5) e, em seguida, Selecionar (V), Conectar (C), Grade,
@@ -486,7 +492,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   registra o desinstalador. O `[Code]` remove `.bpm` ao desinstalar apenas se o valor
   ainda for o nosso ProgID. O `.iss` deve ficar **somente em ASCII** (Inno lê scripts
   sem BOM como ANSI); `before-install.txt` precisa de **UTF-8 com BOM**. O instalador
-  inclui o `.exe`, `gutoflow.ico`, README, CHANGELOG, licenças, AGENTS, `SECURITY.md`,
+  inclui o `.exe`, `gutoflow.ico` (ícone oficial escuro), README, CHANGELOG, licenças, AGENTS, `SECURITY.md`,
   `docs\*.png`, `docs\ROADMAP.md` e `docs\SECURITY-AUDIT.md`. Saída:
   `dist\installer\GutoFlow-Modeler-Setup-<versão>.exe` e `SHA256SUMS.txt` (formato
   `sha256  nome.exe`, ASCII, uma linha terminada em LF — o `sha256sum -c` do job Linux
@@ -561,10 +567,11 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   é pulado.
   O instalador **não é assinado**; não faça a UI prometer assinatura. Se um dia houver
   certificado, adicione `SignTool` ao `.iss` e a verificação de assinatura no atualizador.
-- **Ícone e ícone do `.exe`:** `scripts\make-icon.ps1` desenha `installer\gutoflow.ico`
-  com System.Drawing a partir do logotipo procedural (7 tamanhos, PNGs embutidos). O
-  atalho/associação usa esse `.ico` porque o `.exe` ainda não tem recurso de ícone
-  embutido. O `.ico` é versionado; só regenera se o logotipo mudar.
+- **Ícone e ícone do `.exe`:** `installer\gutoflow.ico` é o `.ico` oficial escuro
+  (7 tamanhos, PNGs embutidos), usado em `SetupIconFile`, atalhos, associação e
+  desinstalador. O atalho/associação usa esse `.ico` porque o `.exe` ainda não tem recurso
+  de ícone embutido. O `.ico` é versionado; `build-installer.ps1` falha claramente se ele
+  faltar (não há mais gerador procedural).
 - **Versão e release:** antes de lançar, feche `[Não lançado]` no CHANGELOG, suba a versão
   em `Cargo.toml` e `Cargo.lock`, rode `scripts\check.ps1` e
   `scripts\build-installer.ps1`, faça commit, `git tag -a vX.Y.Z -m ...` e
@@ -645,7 +652,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   finitos sem laço infinito e `View` que rejeita geometria não finita.
 - `src/app.rs::tests` (1 teste): `safe_file_stem` contra separadores, caracteres
   reservados/controle, nomes de dispositivo, vazio e tamanho excessivo.
-- `src/tests.rs` (32 testes): `Harness` dirige o `App::frame` real, sem janela, com
+- `src/icon.rs::tests` (1 teste): os PNGs oficiais dos dois temas são distintos, os
+  `IconData` têm 256×256 e o símbolo de cada um fica no fundo correto (amarelo no escuro,
+  escuro no claro).
+- `src/tests.rs` (33 testes): `Harness` dirige o `App::frame` real, sem janela, com
   `RawInput` sintético em 1500×940 (cliques, arrastar, teclado, texto). Há testes para:
   - layout inicial; busca rápida + desfazer/refazer; arrastar e setas; seleção em área e
     exclusão; conectar/apagar conexões; renomear sem disparar atalhos; abas/duplicar/
@@ -657,8 +667,9 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   - Precisão desligada ocultando alertas e usando rota automática; ativação replanejando
     setas existentes com desfazer; exemplo embutido replanejado ao ligar a Precisão;
     abertura com Precisão já ligada; ímã de alinhamento com guias;
-  - troca do tema pelo botão e por Ctrl+Shift+L, persistência após reiniciar e contraste
-    dos preenchimentos chapados do tema claro em todos os tipos de nó;
+  - troca do tema pelo botão e por Ctrl+Shift+L, persistência após reiniciar, texturas
+    oficiais distintas por tema, envio de `ViewportCommand::Icon` correto na troca e
+    contraste dos preenchimentos chapados do tema claro em todos os tipos de nó;
   - modo apresentação: somente leitura, atalhos bloqueados, barras que entram/saem nas
     bordas, saída por ESC, aviso renovado, fechamento com trabalho não salvo e rollback de
     arraste interrompido; navegação guiada por todas as direções (incluindo fluxo vertical
@@ -675,9 +686,9 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **80 testes** (13 de `io.rs`, 10 de `routing.rs`, 32 de `tests.rs`,
-  16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de
-  `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
+  roteiro). Total: **82 testes** (13 de `io.rs`, 10 de `routing.rs`, 33 de `tests.rs`,
+  16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs`, 1 de `icon.rs`
+  e 1 de `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
   `check_updates: false` e `last_update_check: 0`.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
   `h.key(Key::S, Modifiers::COMMAND)`, `h.double_click_at(screen)`), porque ele exercita o
@@ -788,8 +799,8 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   (tarefa marcada por padrão) e o app aceita o caminho posicional; sem o instalador, o
   app continua abrindo pela linha de comando e pelo diálogo Abrir e aceitando arquivos
   arrastados. `.gflow`/`.fluxo`/`.bpmn` ainda não são associados pelo instalador.
-- **Ícone do executável:** o ícone é desenhado em tempo de execução para a janela
-  (`app_icon`); o instalador usa `installer\gutoflow.ico` nos atalhos e na
+- **Ícone do executável:** a janela/taskbar usa o ícone oficial do tema em tempo de
+  execução (`icon.rs`) e o instalador usa `installer\gutoflow.ico` nos atalhos e na
   associação, mas o próprio `.exe` ainda não tem recurso de ícone embutido.
 - **Atualizações:** só a versão estável mais recente (`releases/latest`) é considerada;
   não há canal beta, atualização diferencial nem rollback automático. A instalação pelo
@@ -802,10 +813,10 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.5.0 é a
-  atual, com tag `v0.5.0` e instalador publicado no GitHub Releases em 23/12/2026; a 0.4.0
-  continua no histórico. O workflow de release segue sendo o caminho para as próximas
-  versões.
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.6.0 é a
+  atual, com tag `v0.6.0` e instalador publicado no GitHub Releases em 31/12/2026; a 0.5.0
+  e a 0.4.0 continuam no histórico. O workflow de release segue sendo o caminho para as
+  próximas versões.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

@@ -5,14 +5,17 @@ implementadas e os riscos residuais conhecidos do **GutoFlow Modeler**. Ele acom
 código do repositório e deve ser atualizado sempre que uma mudança alterar entradas,
 gravação de arquivos, atualização, instalador, workflow de publicação ou dependências.
 
-- Versão documentada: **0.5.0** (release de 23/12/2026).
+- Versão documentada: **0.6.0** (release de 31/12/2026).
 - Data da última auditoria: **23/12/2026**.
 - Relatório detalhado dos achados e correções: [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md).
 - Código sob licença MIT; documentação sob CC BY 4.0 (`LICENSE`, `LICENSE-DOCS.md`).
 
 A versão 0.5.0 é o primeiro instalador a conter as correções da auditoria de 23/12/2026.
 A 0.4.0 foi publicada antes da revisão de segurança e não contém as proteções descritas
-aqui para F-01 a F-15; quem ainda usa a 0.4.0 deve atualizar.
+aqui para F-01 a F-15; quem ainda usa a 0.4.0 deve atualizar. A 0.6.0 mantém essas
+proteções: suas mudanças são de interface (ícones oficiais embutidos em tempo de
+compilação e navegação guiada no modo apresentação), sem novas entradas de arquivo, rede
+ou dependências.
 
 ## Como relatar uma vulnerabilidade
 
@@ -176,25 +179,27 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
 
 - `scripts\check.ps1` executa `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
   `cargo test --locked`, `cargo build --locked` e as duas capturas reais do aplicativo.
-- A suíte tem **74 testes** (13 de `io.rs`, 10 de `routing.rs`, 26 de `tests.rs`, 16 de
-  `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de `app.rs`).
+- A suíte tem **82 testes** (13 de `io.rs`, 10 de `routing.rs`, 33 de `tests.rs`, 16 de
+  `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs`, 1 de `icon.rs` e 1 de
+  `app.rs`).
   Entre eles estão regressões de fórmulas em CSV, DTD/geometria não finita, limites de
   projeto/config, autosave multiabas e fallback legado, diretório de download exclusivo,
-  reverificação do instalador, nomes reservados e laço de grade limitado.
+  reverificação do instalador, nomes reservados, laço de grade limitado, navegação guiada
+  e ícones oficiais por tema.
 - Antes de cada release, rode também `scripts\build-installer.ps1` e confira o
-  `SHA256SUMS.txt` gerado. Na publicação da 0.5.0, o workflow de release repete
-  formatação, Clippy, os 74 testes e o build no Windows, e só depois gera e envia o
+  `SHA256SUMS.txt` gerado. Na publicação da 0.6.0, o workflow de release repete
+  formatação, Clippy, os 82 testes e o build no Windows, e só depois gera e envia o
   instalador e os checksums.
 
-## Resultado da auditoria de 23/12/2026 (publicado na 0.5.0)
+## Resultado da auditoria de 23/12/2026 (publicado desde a 0.5.0)
 
 A auditoria combinou revisão de código e testes locais sem rede, com um subagente
 independente no papel de hacker ético somente leitura. Nenhum caminho de execução remota
 sem autenticação foi encontrado. Os achados e o estado final estão detalhados em
 [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md). Ela foi feita depois da publicação da
-0.4.0 e antes da 0.5.0: os achados F-01 a F-16, com as correções e mitigações descritas
-no relatório, chegam ao instalador pela primeira vez na 0.5.0. O instalador continua sem
-assinatura (F-10).
+0.4.0 e antes da 0.5.0: a 0.5.0 foi o primeiro instalador a receber os achados F-01 a
+F-16, com as correções e mitigações descritas no relatório, e a 0.6.0 mantém essas
+proteções. O instalador continua sem assinatura (F-10).
 
 Resumo:
 
