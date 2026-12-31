@@ -32,7 +32,7 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   de release com privilégio mínimo. A 0.4.0 foi publicada antes da auditoria e não contém
   essas correções. Risco residual: assinatura digital do instalador e da atualização
   (F-10), adiada para um próximo momento.
-- **Qualidade:** 74 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+- **Qualidade:** 76 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.

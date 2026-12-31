@@ -176,8 +176,9 @@ confirmadas serão corrigidas e registradas no `CHANGELOG.md` e neste documento.
 
 - `scripts\check.ps1` executa `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
   `cargo test --locked`, `cargo build --locked` e as duas capturas reais do aplicativo.
-- A suíte tem **74 testes** (13 de `io.rs`, 10 de `routing.rs`, 26 de `tests.rs`, 16 de
-  `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs` e 1 de `app.rs`).
+- A suíte tem **76 testes** (13 de `io.rs`, 10 de `routing.rs`, 27 de `tests.rs`, 16 de
+  `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs`, 1 de `icon.rs` e 1 de
+  `app.rs`).
   Entre eles estão regressões de fórmulas em CSV, DTD/geometria não finita, limites de
   projeto/config, autosave multiabas e fallback legado, diretório de download exclusivo,
   reverificação do instalador, nomes reservados e laço de grade limitado.
