@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! GitHub Releases update checks, verified installer downloads and the in-app
-//! update window. The only network requests are an optional daily check of the
-//! public release feed and the download the person explicitly asks for.
+//! update window. The only network requests are optional automatic checks of
+//! the public release feed (on startup and periodically while the app stays
+//! open) and the download the person explicitly asks for.
 
 use crate::ui::{palette, primary_button, soft_button};
 use chrono::Utc;
@@ -22,8 +23,8 @@ pub const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/ItsGlutos/gutoflow-modeler/releases/latest";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const INSTALLER_PREFIX: &str = "GutoFlow-Modeler-Setup-";
-/// Automatic checks run at most once a day.
-pub const CHECK_INTERVAL_SECONDS: i64 = 24 * 60 * 60;
+/// While the app stays open, automatic checks repeat at this interval.
+pub const CHECK_INTERVAL_SECONDS: i64 = 15 * 60;
 const MAX_RELEASE_JSON: usize = 512 * 1024;
 const MAX_CHECKSUMS_BYTES: usize = 128 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
@@ -1355,6 +1356,9 @@ pub struct Updater {
     pub phase: Phase,
     rx: Option<Receiver<Msg>>,
     auto_attempted: bool,
+    /// Unix time of the last automatic attempt in this app session. It also
+    /// throttles retries when the background worker could not be started.
+    last_auto_attempt: i64,
 }
 
 impl Updater {
@@ -1366,6 +1370,7 @@ impl Updater {
             phase: Phase::Idle,
             rx: None,
             auto_attempted: false,
+            last_auto_attempt: 0,
         }
     }
 
@@ -1381,24 +1386,44 @@ impl Updater {
         matches!(self.phase, Phase::Available(_) | Phase::UpToDate { .. })
     }
 
-    /// Starts one daily background check when the previous one is old enough.
+    fn auto_check_blocked(&self) -> bool {
+        self.open
+            || self.is_busy()
+            || matches!(
+                self.phase,
+                Phase::Available(_) | Phase::Ready { .. } | Phase::Error { .. }
+            )
+    }
+
+    /// The first frame of every app session checks right away, even if the
+    /// previous session checked recently. Once running, checks repeat at
+    /// `CHECK_INTERVAL_SECONDS` while the app stays open.
+    fn auto_check_due(&self, now: i64) -> bool {
+        if self.auto_check_blocked() {
+            return false;
+        }
+        if !self.auto_attempted {
+            return true;
+        }
+        now.saturating_sub(self.last_check.max(self.last_auto_attempt)) >= CHECK_INTERVAL_SECONDS
+    }
+
+    /// Starts an automatic check when due and wakes the UI for the next one.
     /// A failed automatic check stays silent; a newer release opens the window.
     pub fn auto_tick(&mut self, ctx: &Context, allowed: bool) {
-        if !allowed
-            || !self.auto_check
-            || self.auto_attempted
-            || self.open
-            || self.is_busy()
-            || matches!(self.phase, Phase::Ready { .. })
-        {
+        if !allowed || !self.auto_check || self.auto_check_blocked() {
             return;
         }
         let now = Utc::now().timestamp();
-        if now.saturating_sub(self.last_check) < CHECK_INTERVAL_SECONDS {
+        if self.auto_check_due(now) {
+            self.auto_attempted = true;
+            self.last_auto_attempt = now;
+            self.start_check(false, ctx);
             return;
         }
-        self.auto_attempted = true;
-        self.start_check(false, ctx);
+        let last = self.last_check.max(self.last_auto_attempt);
+        let wait = (last + CHECK_INTERVAL_SECONDS).saturating_sub(now).max(1);
+        ctx.request_repaint_after(Duration::from_secs(wait as u64));
     }
 
     pub fn start_check(&mut self, manual: bool, ctx: &Context) {
@@ -1432,11 +1457,17 @@ impl Updater {
             });
         if let Err(error) = spawned {
             self.rx = None;
-            self.phase = Phase::Error {
-                message: format!("Não foi possível iniciar a verificação: {error}"),
-                release: None,
-            };
-            self.open = manual;
+            if manual {
+                self.phase = Phase::Error {
+                    message: format!("Não foi possível iniciar a verificação: {error}"),
+                    release: None,
+                };
+                self.open = true;
+            } else {
+                // Automatic failures stay silent; the throttled check is retried later.
+                self.phase = Phase::Idle;
+                self.open = false;
+            }
         }
     }
 
@@ -1905,7 +1936,7 @@ impl Updater {
                 if ui
                     .checkbox(
                         &mut auto,
-                        RichText::new("Verificar atualizações automaticamente ao abrir")
+                        RichText::new("Verificar atualizações automaticamente")
                             .size(12.0)
                             .color(t.muted),
                     )
@@ -1915,7 +1946,10 @@ impl Updater {
                     action = UpdateAction::PreferencesChanged;
                 }
                 ui.label(
-                    RichText::new("A verificação consulta apenas o GitHub Releases e não envia seus diagramas nem dados pessoais.")
+                    RichText::new(format!(
+                        "A verificação consulta apenas o GitHub Releases (ao abrir e a cada {} minutos enquanto o aplicativo estiver aberto) e não envia seus diagramas nem dados pessoais.",
+                        CHECK_INTERVAL_SECONDS / 60
+                    ))
                         .size(11.5)
                         .color(t.muted),
                 );
@@ -2135,6 +2169,93 @@ mod tests {
             !updater.has_cached_result(),
             "Tentar novamente must run a fresh check instead of reopening the cached error"
         );
+    }
+
+    #[test]
+    fn automatic_check_runs_on_every_app_session_and_repeats_while_open() {
+        let now = 1_800_000_000;
+        let mut updater = Updater::new(true, now - 60);
+        assert!(
+            updater.auto_check_due(now),
+            "reopening the app must check even if the previous session checked less than 24 hours ago"
+        );
+
+        updater.auto_attempted = true;
+        updater.last_auto_attempt = now;
+        updater.last_check = now - 60;
+        assert!(!updater.auto_check_due(now));
+        assert!(!updater.auto_check_due(now + CHECK_INTERVAL_SECONDS - 1));
+        assert!(updater.auto_check_due(now + CHECK_INTERVAL_SECONDS));
+
+        updater.last_check = now + CHECK_INTERVAL_SECONDS - 1;
+        assert!(!updater.auto_check_due(now + CHECK_INTERVAL_SECONDS));
+        assert!(updater.auto_check_due(now + 2 * CHECK_INTERVAL_SECONDS - 1));
+
+        let restarted = Updater::new(true, now);
+        assert!(restarted.auto_check_due(now));
+    }
+
+    #[test]
+    fn automatic_check_is_skipped_while_window_is_open_or_update_is_known() {
+        let now = 1_800_000_000;
+        let release = || Box::new(release_from_json(&fixture("v99.0.0", true)).unwrap());
+        let mut updater = Updater::new(true, 0);
+
+        updater.open = true;
+        assert!(!updater.auto_check_due(now));
+        updater.open = false;
+
+        updater.phase = Phase::Checking { manual: true };
+        assert!(!updater.auto_check_due(now));
+
+        updater.phase = Phase::Available(release());
+        assert!(!updater.auto_check_due(now));
+
+        updater.phase = Phase::Ready {
+            release: release(),
+            installer: std::env::temp_dir().join("GutoFlow-Modeler-Setup-99.0.0.exe"),
+            sha256: "a".repeat(64),
+        };
+        assert!(!updater.auto_check_due(now));
+
+        updater.phase = Phase::Error {
+            message: "Sem conexão com o GitHub.".into(),
+            release: None,
+        };
+        assert!(!updater.auto_check_due(now));
+
+        updater.phase = Phase::UpToDate {
+            current: current_version(),
+            latest: current_version(),
+        };
+        assert!(updater.auto_check_due(now));
+    }
+
+    #[test]
+    fn automatic_check_is_disabled_by_preference_or_batch_mode() {
+        let ctx = egui::Context::default();
+
+        let mut disabled = Updater::new(false, 0);
+        disabled.auto_tick(&ctx, true);
+        assert!(matches!(disabled.phase, Phase::Idle));
+
+        let mut batch = Updater::new(true, 0);
+        batch.auto_tick(&ctx, false);
+        assert!(matches!(batch.phase, Phase::Idle));
+    }
+
+    #[test]
+    fn idle_updater_requests_a_repaint_for_the_next_periodic_check() {
+        let ctx = egui::Context::default();
+        let now = Utc::now().timestamp();
+        let mut updater = Updater::new(true, now);
+        updater.auto_attempted = true;
+        updater.last_auto_attempt = now;
+        updater.last_check = now;
+
+        updater.auto_tick(&ctx, true);
+        assert!(matches!(updater.phase, Phase::Idle));
+        assert!(ctx.has_requested_repaint());
     }
 
     #[test]

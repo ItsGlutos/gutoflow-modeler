@@ -6,11 +6,13 @@ primeiro instalador a incluir essas correções; a 0.4.0 já estava publicada an
 auditoria e não contém as proteções de F-01 a F-15. A política geral e as medidas vigentes
 estão em [`../SECURITY.md`](../SECURITY.md).
 
-Nota da versão **0.6.0** (31/12/2026): a auditoria e seu escopo continuam os mesmos. A
-0.6.0 acrescenta apenas interface — ícones oficiais embutidos em tempo de compilação por
-`include_bytes!` e navegação guiada no modo apresentação — sem novas dependências,
-entradas de rede ou leitura de arquivos. A suíte passa a 82 testes; o instalador continua
-sem assinatura digital (risco residual F-10).
+Nota das versões **0.6.0 e 0.6.1** (31/12/2026): a auditoria e seu escopo continuam os
+mesmos. A 0.6.0 acrescentou apenas interface — ícones oficiais embutidos em tempo de
+compilação por `include_bytes!` e navegação guiada no modo apresentação — sem novas
+dependências, entradas de rede ou leitura de arquivos. A 0.6.1 corrigiu a cadência das
+consultas automáticas: somente GET à API pública do GitHub Releases, ao abrir e a cada 15
+minutos enquanto o app estiver aberto, com a opção de desligar preservada. A suíte está em
+86 testes; o instalador continua sem assinatura digital (risco residual F-10).
 
 ## Escopo e método
 

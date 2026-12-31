@@ -19,14 +19,15 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   exportações `.gflow`, BPMN 2.0, SVG, PNG, JPG, PDF e CSV, cópia de segurança `.bak`,
   autosave de todas as abas sujas (com fallback para autosaves antigos) e histórico de
   versões.
-- **Instalação e atualização:** versão 0.6.0, instalador Inno Setup por usuário
+- **Instalação e atualização:** versão 0.6.1, instalador Inno Setup por usuário
   (`scripts\build-installer.ps1`), associação de `.bpm`, atalhos e desinstalador.
-  Atualização pelo GitHub Releases dentro do app, com verificação diária opcional,
-  download HTTPS sem downgrade, URL final oficial, instalador exato da versão, checksum
-  SHA-256 reverificado antes de executar, pasta de download exclusiva, instalação
-  silenciosa e reabertura. Workflow `.github/workflows/release.yml` com permissões
-  mínimas por job, actions fixadas por SHA, tag via ambiente, publicação apenas em push
-  de tag `vX.Y.Z` e conferência de checksum antes de publicar.
+  Atualização pelo GitHub Releases dentro do app, com verificação automática opcional (ao
+  abrir e a cada 15 minutos durante o uso), download HTTPS sem downgrade, URL final
+  oficial, instalador exato da versão, checksum SHA-256 reverificado antes de executar,
+  pasta de download exclusiva, instalação silenciosa e reabertura. Workflow
+  `.github/workflows/release.yml` com permissões mínimas por job, actions fixadas por
+  SHA, tag via ambiente, publicação apenas em push de tag `vX.Y.Z` e conferência de
+  checksum antes de publicar.
 - **Segurança:** auditoria de 23/12/2026 concluída e publicada pela primeira vez na 0.5.0
   (veja `SECURITY.md` e
   `docs/SECURITY-AUDIT.md`): limites de importação e de XML/ZIP, validação de geometria e
@@ -35,26 +36,26 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   de release com privilégio mínimo. A 0.4.0 foi publicada antes da auditoria e não contém
   essas correções. Risco residual: assinatura digital do instalador e da atualização
   (F-10), adiada para um próximo momento.
-- **Qualidade:** 82 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
+- **Qualidade:** 86 testes automáticos e `scripts\check.ps1` cobrindo formatação, Clippy,
   testes, build, `--screenshot` e `--screenshot-presentation`. No GitHub Actions, o
   runner não tem OpenGL 2.0: o workflow usa `-SkipScreenshots` e as capturas ficam para
   a verificação local.
-- **Publicação:** a versão 0.6.0 está publicada no GitHub Releases (tag `v0.6.0`) com o
-  instalador, o `SHA256SUMS.txt` e as notas; a 0.5.0 continua no histórico. O workflow de
-  release segue validado para as próximas tags `vX.Y.Z`.
+- **Publicação:** a versão 0.6.1 está publicada no GitHub Releases (tag `v0.6.1`) com o
+  instalador, o `SHA256SUMS.txt` e as notas; as versões 0.6.0 e 0.5.0 continuam no
+  histórico. O workflow de release segue validado para as próximas tags `vX.Y.Z`.
 
 ## Primeiro: lançar e ouvir quem usa
 
 1. Conferir a release publicada em
-   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.0> (instalador,
+   <https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.1> (instalador,
    `SHA256SUMS.txt` e notas) e pedir para a pessoa instalar pelo
-   `GutoFlow-Modeler-Setup-0.6.0.exe` em um perfil
+   `GutoFlow-Modeler-Setup-0.6.1.exe` em um perfil
    limpo, abrir um `.bpm` por duplo clique, desinstalar e reinstalar. Confirmar que o
    aviso do SmartScreen (instalador sem assinatura) ficou claro.
-2. Preparar uma versão de teste (por exemplo, 0.6.1) e confirmar de ponta a ponta:
-   aviso diário, janela de atualização, download, checksum, salvar abas sujas,
-   fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir no GitHub”,
-   “Depois”, desligar a verificação automática e ficar sem internet.
+2. Preparar uma versão de teste (por exemplo, 0.6.2) e confirmar de ponta a ponta: aviso
+   automático ao abrir e durante o uso, janela de atualização, download, checksum, salvar
+   abas sujas, fechamento, reinstalação e reabertura na versão nova. Testar também “Abrir
+   no GitHub”, “Depois”, desligar a verificação automática e ficar sem internet.
 3. Mostrar o instalador e a janela de atualização para a pessoa e perguntar o que ficou
    confuso ou faltou.
 4. Testar a importação com outros `.bpm` reais do Bizagi (outras versões, pools
@@ -78,9 +79,9 @@ confirmadas com a pessoa (veja as perguntas em aberto no `AGENTS.md`, seção 12
   instalador (hoje só `.bpm`, para não roubar extensões genéricas).
 - **Canal de pré-lançamento:** permitir `releases` em modo beta, com escolha explícita
   na interface; hoje só a última versão estável é considerada.
-- **Atualização mais visível sem interromper:** verificar também ao voltar do modo
-  apresentação ou a cada poucas horas com o app aberto; hoje a checagem automática é no
-  máximo uma vez por dia ao abrir.
+- **Notificação nativa de atualização:** hoje o aviso é a janela do próprio GutoFlow,
+  exibida na consulta ao abrir ou em até 15 minutos com o app aberto. Avaliar uma
+  notificação do Windows que apareça mesmo com o GutoFlow minimizado.
 - **Salvar em nuvem:** OneDrive/SharePoint ou Google Drive (exigem autenticação e rede;
   só fazer se a pessoa pedir).
 - **Fluxo de aprovação visual:** já existe o painel Verificar; acrescentar sugestões de

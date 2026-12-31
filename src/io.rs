@@ -1876,7 +1876,8 @@ pub struct Config {
     /// original dark theme.
     #[serde(default)]
     pub theme: Theme,
-    /// Checks the public GitHub Releases feed at most once a day on startup.
+    /// Checks the public GitHub Releases feed on startup and periodically while
+    /// the application stays open.
     #[serde(default = "default_true")]
     pub check_updates: bool,
     /// Unix time of the last completed update check (0 means never checked).
@@ -2321,7 +2322,10 @@ mod tests {
             Theme::Dark,
             "old configs without a theme keep the original dark look"
         );
-        assert!(cfg.check_updates, "old configs keep daily update checks on");
+        assert!(
+            cfg.check_updates,
+            "old configs keep automatic update checks on"
+        );
         assert_eq!(
             cfg.last_update_check, 0,
             "old configs have never completed an update check"

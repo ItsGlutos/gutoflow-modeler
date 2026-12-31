@@ -89,17 +89,17 @@ documentação é livre sob CC BY 4.0. O repositório público fica em
 - **Abrir recentes** e **arrastar e soltar** arquivos na janela.
 - **Instalador e atualizações:** o instalador do Windows associa arquivos `.bpm`, cria
   atalhos e traz desinstalador. Dentro do programa, **Ajuda → Verificar atualizações**
-  (ou a verificação diária) mostra uma janela quando há uma versão nova, baixa o
-  instalador oficial, confere a soma SHA-256 e atualiza o GutoFlow sem pedir senha de
-  administrador.
+  (ou a verificação automática ao abrir e a cada 15 minutos durante o uso) mostra uma
+  janela quando há uma versão nova, baixa o instalador oficial, confere a soma SHA-256 e
+  atualiza o GutoFlow sem pedir senha de administrador.
 
 ## Instalação no Windows
 
 Requisitos: Windows 10 ou 11, 64 bits.
 
-**Baixar direto da release (versão 0.6.0):**
-[GutoFlow-Modeler-Setup-0.6.0.exe](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.0/GutoFlow-Modeler-Setup-0.6.0.exe)
-· [SHA256SUMS.txt](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.0/SHA256SUMS.txt)
+**Baixar direto da release (versão 0.6.1):**
+[GutoFlow-Modeler-Setup-0.6.1.exe](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.1/GutoFlow-Modeler-Setup-0.6.1.exe)
+· [SHA256SUMS.txt](https://github.com/ItsGlutos/gutoflow-modeler/releases/download/v0.6.1/SHA256SUMS.txt)
 
 1. Baixe o instalador acima e o `SHA256SUMS.txt`; para outras versões, veja a página de
    [Releases](https://github.com/ItsGlutos/gutoflow-modeler/releases).
@@ -118,16 +118,18 @@ Windows SmartScreen pode dizer “O Windows protegeu o computador”; clique em 
 informações → Executar assim mesmo**. Para conferir o arquivo antes de abrir:
 
 ```powershell
-Get-FileHash .\GutoFlow-Modeler-Setup-0.6.0.exe -Algorithm SHA256
+Get-FileHash .\GutoFlow-Modeler-Setup-0.6.1.exe -Algorithm SHA256
 # compare com o hash em SHA256SUMS.txt
 ```
 
 ## Atualizações
 
-- **Automática:** ao abrir o GutoFlow, no máximo uma vez por dia, ele consulta as
-  versões públicas do repositório no GitHub. Se houver uma mais nova, a janela
+- **Automática:** ao abrir o GutoFlow, ele consulta as versões públicas do repositório no
+  GitHub, mesmo que a última consulta tenha sido há pouco tempo, e repete a consulta a
+  cada 15 minutos enquanto estiver aberto. Se houver uma mais nova, a janela
   **Atualização disponível** aparece dentro do próprio programa, com o número da versão
-  e as novidades. Sem novidades (ou sem internet), nada interrompe seu trabalho.
+  e as novidades. Se você fechar o aviso em **Depois**, ele volta a ser oferecido na
+  próxima abertura. Sem novidades (ou sem internet), nada interrompe seu trabalho.
 - **Manual:** use **Ajuda → Verificar atualizações...** ou o botão **Verificar
   atualizações** na janela **Sobre o GutoFlow Modeler**. A janela mostra “Você está
   atualizado” quando não há versão nova.
@@ -141,8 +143,9 @@ Get-FileHash .\GutoFlow-Modeler-Setup-0.6.0.exe -Algorithm SHA256
   é instalada e o GutoFlow abre de novo. **Abrir no GitHub** leva à página da versão;
   **Depois** fecha a janela sem baixar.
 - **Privacidade:** a verificação faz só requisições ao GitHub Releases; não envia
-  diagramas, preferências nem dados pessoais. Para não verificar sozinho, desmarque
-  **Verificar atualizações automaticamente ao abrir** na própria janela. A escolha fica
+  diagramas, preferências nem dados pessoais. As consultas automáticas ocorrem ao abrir e
+  a cada 15 minutos enquanto o GutoFlow estiver aberto. Para não verificar sozinho,
+  desmarque **Verificar atualizações automaticamente** na própria janela. A escolha fica
   gravada em `config.json` (`check_updates`), junto com a data da última consulta
   (`last_update_check`).
 - **Onde o download fica:** `%TEMP%\GutoFlowModeler\updates\download-*` (uma pasta nova
@@ -166,8 +169,8 @@ GitHub Releases, feche a seção “Não lançado” do `CHANGELOG.md`, suba a v
 `Cargo.toml`, faça commit na `main` e envie uma tag:
 
 ```powershell
-git tag -a v0.6.0 -m "GutoFlow Modeler 0.6.0"
-git push origin v0.6.0
+git tag -a v0.6.1 -m "GutoFlow Modeler 0.6.1"
+git push origin v0.6.1
 ```
 
 O workflow [Instalador e GitHub Release](.github/workflows/release.yml) roda formatação,
@@ -245,7 +248,7 @@ salva, e o primeiro **Ctrl+S** pergunta o destino `.bpm`.
 
 O GutoFlow trata todo documento aberto como não confiável. As correções e mitigações da
 auditoria de 23/12/2026 chegaram ao instalador pela primeira vez na **0.5.0** e seguem
-incluídas na **0.6.0**; a 0.4.0 foi publicada antes da revisão e não contém essas
+incluídas na **0.6.1**; a 0.4.0 foi publicada antes da revisão e não contém essas
 proteções. As principais proteções são:
 
 - **Limites de importação:** projeto/autosave até 64 MiB, BPMN/XML até 16 MiB, config
@@ -312,7 +315,7 @@ Requisitos: Windows 10/11 e Rust estável recente (testado com `rustc 1.100.1`).
 cd C:\opencode\gutoflow-modeler
 
 cargo run                      # abre o programa
-cargo test --locked            # roda os 82 testes automáticos
+cargo test --locked            # roda os 86 testes automáticos
 cargo build                    # gera target\debug\gutoflow-modeler.exe
 cargo build --release          # gera target\release\gutoflow-modeler.exe (sem janela de console)
 cargo clippy --locked --all-targets -- -D warnings
@@ -323,7 +326,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # instala
 ```
 
 Para compilar o instalador, instale o Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`).
-O `check.ps1` roda formatação, Clippy, os 82 testes, o build e duas capturas reais
+O `check.ps1` roda formatação, Clippy, os 86 testes, o build e duas capturas reais
 (`--screenshot` e `--screenshot-presentation`); só termina com "Tudo certo" quando tudo
 passa. Em um ambiente sem OpenGL 2.0 (como o runner do GitHub Actions), use
 `-SkipScreenshots`; isso pula só as capturas e não substitui o portão completo local.
@@ -450,13 +453,14 @@ exigir comprovação formal, um responsável jurídico pode conferir os arquivos
 
 ## Versão
 
-A versão declarada no `Cargo.toml` é **0.6.0**. Ela reúne a identidade GutoFlow Modeler,
+A versão declarada no `Cargo.toml` é **0.6.1**. Ela reúne a identidade GutoFlow Modeler,
 o projeto nativo `.bpm` com leitura de `.gflow` e `.fluxo`, as exportações `.gflow`, BPMN
 2.0, SVG, PNG, JPG, PDF e CSV, os temas claro e escuro com os ícones oficiais, a
 Precisão, o modo apresentação com navegação guiada, câmera animada e entrada em gaveta,
 o autosave de todas as abas sujas, o histórico de versões, a importação de arquivos do
 Bizagi Modeler, a criação encadeada arrastando o novo tipo e as setas em tempo real
 durante o arraste, o instalador do Windows e a atualização pelo GitHub Releases. A versão
-0.6.0 mantém as correções de segurança da auditoria de 23/12/2026 e está publicada em
-<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.0>. O histórico completo
+0.6.1 corrige a periodicidade das consultas automáticas e mantém as correções de
+segurança da auditoria de 23/12/2026. Ela está publicada em
+<https://github.com/ItsGlutos/gutoflow-modeler/releases/tag/v0.6.1>. O histórico completo
 está no [CHANGELOG.md](CHANGELOG.md).

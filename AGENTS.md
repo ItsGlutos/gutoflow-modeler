@@ -16,7 +16,7 @@ JPG / PDF / CSV, autosave,
 recuperação, histórico de versões, temas claro/escuro, Precisão e modo apresentação
 somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 
-- Versão atual: **0.6.0** (`Cargo.toml`).
+- Versão atual: **0.6.1** (`Cargo.toml`).
 - Crate/binário: `gutoflow-modeler` (crate de binário único, sem `lib.rs`; os módulos
   ficam declarados em `src/main.rs`).
 - Não existe dependência de tempo de execução além do Windows e do próprio `.exe`; a
@@ -84,7 +84,7 @@ somente leitura, instalador para Windows e atualização pelo GitHub Releases.
 ```powershell
 cargo run                              # abre o app (build debug)
 cargo run -- --screenshot shots\now.png   # captura de tela e sai
-cargo test                             # 82 testes automáticos
+cargo test                             # 86 testes automáticos
 cargo run -- --screenshot-presentation shots\apresentacao.png   # captura do modo apresentação
 cargo test large_diagram               # só o teste de carga (600 elementos)
 cargo build                            # target\debug\gutoflow-modeler.exe
@@ -94,7 +94,7 @@ cargo fmt
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # tudo acima + captura
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -SkipScreenshots  # só fmt, Clippy, testes e build (CI sem OpenGL 2.0)
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1  # instalador + SHA256SUMS.txt em dist\installer
-powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.6.0  # notas a partir do CHANGELOG
+powershell -ExecutionPolicy Bypass -File scripts\release-notes.ps1 -Version 0.6.1  # notas a partir do CHANGELOG
 powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_PARTY_NOTICES.md (após mudar Cargo.lock)
 ```
 
@@ -142,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1  # refaz THIRD_
 | `tests.rs` | Testes de interface sem janela | `Harness` (ver seção 8) |
 
 Fluxo de um quadro (`App::frame`): trata captura → arquivos soltos → atalhos → autosave →
-processa mensagens do atualizador e agenda a checagem diária → valida (para o painel
+processa mensagens do atualizador e agenda a checagem automática → valida (para o painel
 Verificar) → desenha `top_bar`, `toolbar`, `status_bar`, `left_panel`,
 `right_panel`, `central` (quadro) → `overlays` → `windows` → janela do atualizador e
 sua ação → agenda repintura só se
@@ -474,10 +474,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   sair / Sair sem salvar / Cancelar). O fechamento da janela é cancelado com
   `ViewportCommand::CancelClose` até a pessoa decidir.
 - **Repintura sob demanda:** em repouso, `App::frame` só chama `request_repaint_after` para
-  avisos temporários, autosave pendente, exportação PNG, captura e aviso do modo
-  apresentação. Nesse modo, só há repintura contínua durante a animação de entrada, o
-  movimento da câmera, o pulso do destaque ou a animação das barras; em repouso valem as
-  mesmas regras de autosave e do aviso. Durante um arraste
+  avisos temporários, autosave pendente, exportação PNG, captura, a próxima consulta
+  automática de atualizações e aviso do modo apresentação. Nesse modo, só há repintura
+  contínua durante a animação de entrada, o movimento da câmera, o pulso do destaque ou a
+  animação das barras; em repouso valem as mesmas regras de autosave e do aviso. Durante um arraste
   (`drag.is_some()`) ou com `palette_drop_active`, pede repintura contínua para as guias,
   alças e o blur responderem na hora; isso para assim que o botão é solto. Não peça
   repintura contínua sem necessidade — é o que mantém o consumo de CPU baixo em repouso.
@@ -506,15 +506,22 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   `.exe` depois de `ssPostInstall` quando `WizardSilent` e `/RELAUNCH=1` estão presentes;
   `RestartApplications=no` evita um segundo relançamento pelo Restart Manager. Não
   remova o `/RELAUNCH=1` sem trocar esse mecanismo.
-- **`Updater` (`updater.rs`):** `auto_tick` roda no máximo uma vez por dia
-  (`CHECK_INTERVAL_SECONDS = 86400`, `last_check` em `config.json`), somente quando
-  `allow_update_checks` é verdadeiro — isso é falso em testes, capturas, exportações e
-  modos assistidos, e `auto_tick` também recebe `!presenting`. A checagem automática só
-  abre a janela quando há versão maior; erros automáticos são silenciosos. A checagem
-  manual (`start_check(true, ctx)`, menu **Ajuda → Verificar atualizações...** ou botão na
-  janela Sobre) abre a janela sempre: mostrando “atualizado” ou o erro. `start_check`
-  retorna cedo se já está baixando/checando/`Ready`; checar de novo com resultado antigo
-  só reabre a janela.
+- **`Updater` (`updater.rs`):** `auto_tick` roda na primeira oportunidade de cada sessão,
+  mesmo que `last_check` em `config.json` seja recente, e repete a consulta a cada 15
+  minutos (`CHECK_INTERVAL_SECONDS = 900`) enquanto o app estiver aberto.
+  `last_auto_attempt` fica só em memória para calibrar o intervalo e impedir novas
+  tentativas quando a thread não inicia; `last_check` continua sendo a última consulta
+  concluída, persistida no config. Em repouso, `auto_tick` agenda `request_repaint_after`
+  para acordar na próxima consulta. Só roda quando `allow_update_checks` é verdadeiro —
+  isso é falso em testes, capturas, exportações e modos assistidos — e também recebe
+  `!presenting`. Não inicia outra consulta com janela aberta, checagem/download em
+  andamento ou resultado `Available`/`Ready`/`Error` já conhecido; fechar o aviso de
+  versão nova em **Depois** mantém o resultado até a próxima abertura. A checagem
+  automática só abre a janela quando há versão maior; erros automáticos são silenciosos.
+  A checagem manual (`start_check(true, ctx)`, menu **Ajuda → Verificar atualizações...**
+  ou botão na janela Sobre) abre a janela sempre: mostrando “atualizado” ou o erro.
+  `start_check` retorna cedo se já está baixando/checando/`Ready`; checar de novo com
+  resultado antigo só reabre a janela.
 - **Protocolo e segurança:** as únicas URLs aceitas são as constantes oficiais
   (`RELEASES_PAGE`, `LATEST_RELEASE_API`), a página `/releases/tag/<tag>` e assets em
   `/releases/download/<tag>/<nome>`. `release_from_json` rejeita rascunho/pré-lançamento,
@@ -547,9 +554,9 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   o clique explícito.
 - **Config persistida:** `io::Config` ganhou `check_updates` (padrão `true`) e
   `last_update_check` (Unix time, padrão 0). `persist_config` grava ambos a partir de
-  `App.updater`. A caixa **Verificar atualizações automaticamente ao abrir** na janela
-  altera `updater.auto_check` e devolve `PreferencesChanged`; o app persiste. Qualquer
-  literal de `io::Config` em testes precisa dos dois campos novos.
+  `App.updater`. A caixa **Verificar atualizações automaticamente** na janela altera
+  `updater.auto_check` e devolve `PreferencesChanged`; o app persiste. Qualquer literal
+  de `io::Config` em testes precisa dos dois campos novos.
 - **Publicação:** `.github/workflows/release.yml` roda em `windows-latest` para tags
   `v*` e para `workflow_dispatch`, com `permissions: contents: read` no topo e
   `contents: write` só no job `publish`. Actions fixadas por SHA (`checkout`,
@@ -633,7 +640,7 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   abertura de `.bpm` do Bizagi pelo conteúdo com gravação/reabertura nativa, SVG e BPMN
   preservando `lane_width` e rejeição de excesso de entradas internas/DTD. Nenhum teste
   acessa a rede nem o arquivo real da pessoa.
-- `src/updater.rs::tests` (16 testes): leitura e comparação de versões `vX.Y.Z`, leitura
+- `src/updater.rs::tests` (20 testes): leitura e comparação de versões `vX.Y.Z`, leitura
   do JSON do GitHub Releases e escolha de instalador/checksums, rejeição de URL de outro
   repositório/pré-lançamento/asset externo, release sem instalador, parser do
   `SHA256SUMS.txt`, vetores conhecidos e streaming do SHA-256, notas em texto legível,
@@ -644,8 +651,10 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   layout causado por `ProgressBar::desired_width(f32::INFINITY)`; use uma largura
   finita (`ui.available_width()`). Os testes de segurança cobrem validação estrita de
   URLs/tags/nomes, rejeição de versão errada/checksum duplicado, diretório de download
-  exclusivo dentro de `%TEMP%` e reverificação do SHA-256 antes de executar. Nenhum
-  desses testes acessa a rede.
+  exclusivo dentro de `%TEMP%` e reverificação do SHA-256 antes de executar. Também
+  cobrem a consulta ao abrir mesmo com `last_check` recente, o intervalo periódico, a
+  suspensão com a janela aberta ou atualização já conhecida, o desligamento em modo em
+  lote e o pedido de repintura para a próxima consulta. Nenhum desses testes acessa a rede.
   `src/main.rs::tests` (1 teste) cobre o argumento posicional que o instalador usa para
   abrir `.bpm` por duplo clique.
 - `src/canvas.rs::tests` (2 testes): `grid_lines` limitado para intervalos extremos/não
@@ -686,8 +695,8 @@ acima de 64 MiB sem sobrescrever o pacote anterior.
   O `Harness` redireciona `APPDATA` para uma pasta temporária para que cliques em
   preferências não alterem a configuração real de quem roda os testes; ele não remove
   essas pastas `gutoflow-modeler-tests-appdata-*` depois (limpeza automática está no
-  roteiro). Total: **82 testes** (13 de `io.rs`, 10 de `routing.rs`, 33 de `tests.rs`,
-  16 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs`, 1 de `icon.rs`
+  roteiro). Total: **86 testes** (13 de `io.rs`, 10 de `routing.rs`, 33 de `tests.rs`,
+  20 de `updater.rs`, 5 de `bizagi.rs`, 1 de `main.rs`, 2 de `canvas.rs`, 1 de `icon.rs`
   e 1 de `app.rs`). Os literais de `io::Config` no `Harness` e em `tests.rs` usam
   `check_updates: false` e `last_update_check: 0`.
 - Para testar algo novo de interface, prefira estender `Harness` (ex.: `h.click(world)`,
@@ -813,10 +822,10 @@ Nada disso foi confirmado com a pessoa ainda; trate como hipótese ao priorizar:
   `LICENSE-DOCS.md` e `Cargo.toml` (`authors`). Não foi feita busca de anterioridade nem
   registro da marca "GutoFlow" no INPI. O projeto está publicado em
   <https://github.com/ItsGlutos/gutoflow-modeler> (público, branch `main`); os commits
-  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.6.0 é a
-  atual, com tag `v0.6.0` e instalador publicado no GitHub Releases em 31/12/2026; a 0.5.0
-  e a 0.4.0 continuam no histórico. O workflow de release segue sendo o caminho para as
-  próximas versões.
+  usam o e-mail noreply do GitHub para não expor o e-mail pessoal. A versão 0.6.1 é a
+  atual, com tag `v0.6.1` e instalador publicado no GitHub Releases em 31/12/2026; as
+  versões 0.6.0, 0.5.0 e 0.4.0 continuam no histórico. O workflow de release segue sendo
+  o caminho para as próximas versões.
 
 O roteiro sugerido de próximos passos está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

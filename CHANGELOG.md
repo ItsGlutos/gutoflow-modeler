@@ -4,6 +4,18 @@ Todas as mudanças visíveis para quem usa o GutoFlow Modeler ficam registradas 
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e a versão
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.6.1] — 31/12/2026
+
+### Corrigido
+
+- **Aviso de atualização ao abrir e durante o uso:** o GutoFlow agora consulta o GitHub
+  Releases assim que cada sessão começa, mesmo que a sessão anterior tenha consultado há
+  pouco tempo, e repete a consulta a cada 15 minutos enquanto o aplicativo estiver aberto.
+  Antes, a consulta automática só acontecia uma vez a cada 24 horas; por isso um release
+  publicado pouco depois de uma consulta podia não aparecer ao reabrir o GutoFlow. Se o
+  aviso for fechado em **Depois**, ele volta a ser oferecido na próxima abertura. A opção
+  de desligar a verificação automática continua disponível na janela de atualização.
+
 ## [0.6.0] — 31/12/2026
 
 ### Adicionado

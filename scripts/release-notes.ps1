@@ -43,7 +43,7 @@ $body
 
 - **Instalador (Windows 10/11, 64 bits):** ``$installer`` — instala para o seu usuário, sem pedir senha de administrador, e cria os atalhos e a associação de arquivos ``.bpm``.
 - **Verificar o download:** o ``SHA256SUMS.txt`` traz a soma SHA-256 do instalador; o GutoFlow também confere essa soma ao atualizar pelo próprio programa.
-- **Quem já usa o GutoFlow:** abra o programa e escolha **Ajuda → Verificar atualizações** (ou aguarde a verificação diária). A janela de atualização baixa o instalador, confere a soma e reinicia o app já na versão nova.
+- **Quem já usa o GutoFlow:** abra o programa e escolha **Ajuda → Verificar atualizações** (ou aguarde a verificação automática ao abrir e a cada 15 minutos durante o uso). A janela de atualização baixa o instalador, confere a soma e reinicia o app já na versão nova.
 
 O instalador ainda não tem assinatura digital de código; o Windows SmartScreen pode pedir confirmação na primeira execução. O código é MIT e a documentação é CC BY 4.0.
 "@
